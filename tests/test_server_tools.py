@@ -47,6 +47,7 @@ EXPECTED_TOOLS = {
     "apply_lut", "queue_render", "render_status", "add_subtitles", "add_title", "duplicate_title", "checkpoint", "grade_clips", "make_format_version", "manage_timelines", "manage_projects", "edit_markers", "open_page", "run_lua", "list_lua_snippets", "render_lua_snippet",
     # live timeline building
     "import_media", "append_clips", "remove_clips", "move_clips", "ripple_shift",
+    "ripple_delete_range", "blade_at", "apply_transitions",
     # macOS UI
     "send_keystroke", "menu_pick", "open_ai_feature",
     # inspector / tracks
@@ -56,7 +57,7 @@ EXPECTED_TOOLS = {
 
 def test_server_registers_exactly_the_expected_tools():
     names = set(_annotations())
-    assert len(EXPECTED_TOOLS) == 60
+    assert len(EXPECTED_TOOLS) == 63
     assert names == EXPECTED_TOOLS, (sorted(EXPECTED_TOOLS - names), sorted(names - EXPECTED_TOOLS))
 
 
@@ -244,4 +245,4 @@ def test_advertised_schemas_carry_no_generated_titles():
         assert "\n    " not in (t["description"] or ""), name  # docstring indentation removed
     # A parameter that is itself called "title" survives.
     assert "title" in listed["create_plan"]["inputSchema"]["properties"]
-    assert len(_json.dumps([t["inputSchema"] for t in listed.values()])) < 55_000
+    assert len(_json.dumps([t["inputSchema"] for t in listed.values()])) < 58_000

@@ -208,6 +208,9 @@ The test suite runs against a mock of Resolve's API, so this table records what 
 | `remove_clips` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | ripple delete<br>21.2.0: ripple delete of one clip |
 | `move_clips` | Studio API · bridge · Console window · paste Lua | not yet | dry-run report, checkpoint creation, re-lay and property carry-over on a scratch timeline |
 | `ripple_shift` | Studio API · bridge · Console window · paste Lua | not yet | multi-track shift, title/generator guard, checkpoint and re-lay on a scratch timeline |
+| `ripple_delete_range` | bridge · Console window · macOS UI | not yet | SetMarkInOut + Edit > Ripple Delete with track locks, checkpoint, and frame-count verification |
+| `blade_at` | bridge · Console window · macOS UI | not yet | SetCurrentTimecode + Timeline > Razor with clip-count verification |
+| `apply_transitions` | bridge · Console window · macOS UI | not yet | select clips on track and send Cmd+T via send_keystroke |
 | `add_markers` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | seconds and frames on a 24 fps timeline; a second marker on the same frame is skipped. 23.976 / 29.97 DF not yet<br>21.2.0: seconds; a note with Turkish letters read back |
 | `add_quality_markers` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | re-runs replace only their own markers<br>21.2.0: markers from a file's silent stretch |
 | `set_clip_color` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | that run found transitions being colored too; fixed since, not re-run yet<br>21.2.0: three clips |

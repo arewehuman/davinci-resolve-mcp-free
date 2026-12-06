@@ -2891,6 +2891,294 @@ return execute_relay(plans, non_media, warnings, confirm, cp_label)
 """
 
 
+_TRACK_LOCK_PLAN_LUA = """\
+local function is_track_locked(tl, kind, idx)
+  local ok, v = pcall(function() return tl:GetIsTrackLocked(kind, idx) end)
+  return ok and v and true or false
+end
+local function resolve_track_plan(timeline, requested)
+  local affected, locked, temp_lock = {}, {}, {}
+  local want = nil
+  if requested then
+    want = {}
+    for _, t in ipairs(requested) do want[t[1] .. ":" .. t[2]] = true end
+    for _, t in ipairs(requested) do
+      local kind, idx = t[1], t[2]
+      if idx > (timeline:GetTrackCount(kind) or 0) then
+        return nil, string.format("%s track %d does not exist on this timeline.", kind, idx)
+      end
+      if is_track_locked(timeline, kind, idx) then
+        return nil, string.format("%s track %d is locked; unlock it or omit it from tracks.", kind, idx)
+      end
+    end
+  end
+  for _, kind in ipairs({"video", "audio"}) do
+    local count = timeline:GetTrackCount(kind) or 0
+    for i = 1, count do
+      local key = kind .. ":" .. i
+      if is_track_locked(timeline, kind, i) then
+        locked[#locked + 1] = key
+      elseif not want or want[key] then
+        affected[#affected + 1] = {kind, i, key}
+      else
+        temp_lock[#temp_lock + 1] = {kind, i, key}
+      end
+    end
+  end
+  if #affected == 0 then
+    return nil, "All tracks are locked; nothing to edit."
+  end
+  return {affected = affected, locked = locked, temp_lock = temp_lock}
+end
+"""
+
+
+def _parse_tracks_arg(tracks: list[str] | str | None) -> list[list[Any]] | None:
+    if tracks is None or tracks == "auto":
+        return None
+    specs = normalize_track_specs(tracks)
+    return [[k, i] for k, i in specs]
+
+
+def snippet_ripple_delete_plan(
+    ranges: list[tuple[float, float]],
+    tracks: list[str] | str | None = "auto",
+) -> str:
+    """Compute frame ranges (last to first) and affected/locked tracks for ripple_delete_range."""
+    if not ranges:
+        raise ValueError("ranges must be non-empty")
+    req = _parse_tracks_arg(tracks)
+    lua_ranges = [[float(a), float(b)] for a, b in ranges]
+    return f"""-- resolve-pilot: ripple_delete_plan
+{_TIMELINE_PREAMBLE}{_TIMELINE_FPS}{_TRACK_LOCK_PLAN_LUA}local req = {to_lua(req)}
+local plan, err = resolve_track_plan(timeline, req)
+if not plan then return {{ok = false, error = err}} end
+local tstart, tend = timeline:GetStartFrame(), timeline:GetEndFrame()
+local ranges_in = {to_lua(lua_ranges)}
+local out_ranges = {{}}
+for _, r in ipairs(ranges_in) do
+  local in_s, out_s = r[1], r[2]
+  local in_f = tstart + math.floor(in_s * fps + 0.5)
+  local out_excl = tstart + math.floor(out_s * fps + 0.5)
+  local frames = out_excl - in_f
+  if frames <= 0 then
+    return {{ok = false, error = string.format("Range %.3fs-%.3fs is smaller than 1 frame at %.3f fps.", in_s, out_s, fps)}}
+  end
+  out_ranges[#out_ranges + 1] = {{
+    in_seconds = in_s,
+    out_seconds = out_s,
+    in_frame = in_f,
+    mark_out = out_excl - 1,
+    expected_frames = frames,
+  }}
+end
+local aff_names, temp_specs = {{}}, {{}}
+for _, a in ipairs(plan.affected) do aff_names[#aff_names + 1] = a[3] end
+for _, t in ipairs(plan.temp_lock) do temp_specs[#temp_specs + 1] = {{t[1], t[2]}} end
+return {{
+  ok = true,
+  timeline = timeline:GetName(),
+  fps = fps,
+  start_frame = tstart,
+  end_frame = tend,
+  duration_frames = tend - tstart,
+  affected_tracks = aff_names,
+  locked_tracks = plan.locked,
+  temp_lock_tracks = temp_specs,
+  ranges = out_ranges,
+}}
+"""
+
+
+def snippet_ripple_delete_prepare(
+    checkpoint_label: str,
+    temp_lock_tracks: list[tuple[str, int]] | list[list[Any]] | None = None,
+) -> str:
+    """Create a checkpoint timeline and apply any temporary track locks before ripple deleting."""
+    locks = [[k, int(i)] for k, i in (temp_lock_tracks or [])]
+    return f"""-- resolve-pilot: ripple_delete_prepare
+{_TIMELINE_PREAMBLE}{_CHECKPOINT_HELPERS}local pm, mp = resolve:GetProjectManager(), project:GetMediaPool()
+local cp = save_checkpoint(pm, project, mp, timeline, {to_lua(checkpoint_label)}, true)
+if not cp.ok then return cp end
+local locks = {to_lua(locks)}
+for _, t in ipairs(locks) do
+  timeline:SetTrackLock(t[1], t[2], true)
+end
+return {{ok = true, checkpoint = cp.checkpoint}}
+"""
+
+
+def snippet_ripple_delete_mark(in_frame: int, mark_out: int) -> str:
+    """Set timeline In/Out marks and return the pre-delete frame bounds."""
+    return f"""-- resolve-pilot: ripple_delete_mark
+{_TIMELINE_PREAMBLE}local before_start, before_end = timeline:GetStartFrame(), timeline:GetEndFrame()
+local ok = timeline:SetMarkInOut({int(in_frame)}, {int(mark_out)})
+if not ok then return {{ok = false, error = "SetMarkInOut failed."}} end
+return {{ok = true, before_start = before_start, before_end = before_end}}
+"""
+
+
+def snippet_ripple_delete_verify() -> str:
+    """Read back timeline frame bounds after Edit > Ripple Delete and clear marks."""
+    return f"""-- resolve-pilot: ripple_delete_verify
+{_TIMELINE_PREAMBLE}local after_start, after_end = timeline:GetStartFrame(), timeline:GetEndFrame()
+pcall(function() timeline:ClearMarkInOut() end)
+return {{ok = true, after_start = after_start, after_end = after_end}}
+"""
+
+
+def snippet_restore_track_locks(tracks_to_unlock: list[tuple[str, int]] | list[list[Any]]) -> str:
+    """Unlock tracks that were temporarily locked for a targeted edit."""
+    locks = [[k, int(i)] for k, i in tracks_to_unlock]
+    return f"""-- resolve-pilot: restore_track_locks
+{_TIMELINE_PREAMBLE}local locks = {to_lua(locks)}
+for _, t in ipairs(locks) do
+  timeline:SetTrackLock(t[1], t[2], false)
+end
+return {{ok = true}}
+"""
+
+
+def snippet_blade_prepare(
+    seconds: float,
+    tracks: list[str] | str | None = "auto",
+) -> str:
+    """Move playhead to `seconds`, lock non-target unlocked tracks, and count clips before Razor."""
+    if seconds < 0:
+        raise ValueError("seconds must be >= 0")
+    req = _parse_tracks_arg(tracks)
+    return f"""-- resolve-pilot: blade_prepare
+{_TIMELINE_PREAMBLE}{_TIMELINE_FPS}{_TIMECODE_FN}{_CLIP_ITEMS}{_TRACK_LOCK_PLAN_LUA}local plan, err = resolve_track_plan(timeline, {to_lua(req)})
+if not plan then return {{ok = false, error = err}} end
+local tstart = timeline:GetStartFrame()
+local target_frame = tstart + math.floor({float(seconds)} * fps + 0.5)
+local tc = frames_to_tc(target_frame, fps, df)
+local clips_before = 0
+local aff_specs, aff_names, temp_specs = {{}}, {{}}, {{}}
+for _, a in ipairs(plan.affected) do
+  local items = clip_items(timeline, a[1], a[2])
+  clips_before = clips_before + #items
+  aff_specs[#aff_specs + 1] = {{a[1], a[2]}}
+  aff_names[#aff_names + 1] = a[3]
+end
+for _, t in ipairs(plan.temp_lock) do
+  timeline:SetTrackLock(t[1], t[2], true)
+  temp_specs[#temp_specs + 1] = {{t[1], t[2]}}
+end
+if not timeline:SetCurrentTimecode(tc) then
+  for _, t in ipairs(temp_specs) do timeline:SetTrackLock(t[1], t[2], false) end
+  return {{ok = false, error = "SetCurrentTimecode failed for " .. tc}}
+end
+return {{
+  ok = true,
+  frame = target_frame,
+  timecode = tc,
+  affected_tracks = aff_names,
+  affected_specs = aff_specs,
+  locked_tracks = plan.locked,
+  temp_lock_tracks = temp_specs,
+  clips_before = clips_before,
+}}
+"""
+
+
+def snippet_blade_verify(
+    affected_specs: list[tuple[str, int]] | list[list[Any]],
+    temp_lock_tracks: list[tuple[str, int]] | list[list[Any]] | None = None,
+) -> str:
+    """Count clips on affected tracks after Razor and restore temporary track locks."""
+    aff = [[k, int(i)] for k, i in affected_specs]
+    locks = [[k, int(i)] for k, i in (temp_lock_tracks or [])]
+    return f"""-- resolve-pilot: blade_verify
+{_TIMELINE_PREAMBLE}{_CLIP_ITEMS}local clips_after = 0
+for _, a in ipairs({to_lua(aff)}) do
+  local items = clip_items(timeline, a[1], a[2])
+  clips_after = clips_after + #items
+end
+for _, t in ipairs({to_lua(locks)}) do
+  timeline:SetTrackLock(t[1], t[2], false)
+end
+return {{ok = true, clips_after = clips_after}}
+"""
+
+
+def snippet_apply_transitions_prepare(
+    track: str,
+    clip_indices: list[int],
+) -> str:
+    """Validate and select clips on `track` (or compute edit-point timecodes) for Cmd+T."""
+    if not clip_indices:
+        raise ValueError("clip_indices must be non-empty")
+    specs = normalize_track_specs([track])
+    if len(specs) != 1:
+        raise ValueError("Specify exactly one track (e.g. 'V1' or 'video:1').")
+    kind, idx = specs[0]
+    return f"""-- resolve-pilot: apply_transitions_prepare
+{_TIMELINE_PREAMBLE}{_TIMELINE_FPS}{_TIMECODE_FN}{_CLIP_ITEMS}local kind, track_idx = {to_lua(kind)}, {int(idx)}
+if track_idx > (timeline:GetTrackCount(kind) or 0) then
+  return {{ok = false, error = string.format("%s track %d does not exist on this timeline.", kind, track_idx)}}
+end
+local l_ok, l_val = pcall(function() return timeline:GetIsTrackLocked(kind, track_idx) end)
+if l_ok and l_val then
+  return {{ok = false, error = string.format("%s track %d is locked; unlock it before applying transitions.", kind, track_idx)}}
+end
+local items, transitions_before = clip_items(timeline, kind, track_idx)
+local indices = {to_lua([int(i) for i in clip_indices])}
+local tstart = timeline:GetStartFrame()
+local selected, positions = {{}}, {{}}
+local api_ok = true
+for _, ci in ipairs(indices) do
+  local it = items[ci + 1]
+  if not it then
+    return {{ok = false, error = string.format("Clip index %d out of range (0..%d) on %s %d.", ci, #items - 1, kind, track_idx)}}
+  end
+  local s_ok, s_res = pcall(function() return it.SetSelected and it:SetSelected(true) end)
+  if not (s_ok and s_res) then api_ok = false end
+  local sf, ef = it:GetStart(), it:GetEnd()
+  selected[#selected + 1] = {{
+    index = ci,
+    name = tostring(it:GetName() or ""),
+    start_frame = sf,
+    end_frame = ef,
+    start_seconds = (sf - tstart) / fps,
+    end_seconds = (ef - tstart) / fps,
+  }}
+  positions[#positions + 1] = frames_to_tc(ef, fps, df)
+end
+if not api_ok and #positions > 0 then
+  timeline:SetCurrentTimecode(positions[1])
+end
+return {{
+  ok = true,
+  track = kind .. ":" .. track_idx,
+  track_type = kind,
+  track_index = track_idx,
+  selected_clips = selected,
+  selection_method = api_ok and "api_select" or "playhead_at_edit",
+  positions = api_ok and {{}} or positions,
+  transitions_before = transitions_before,
+}}
+"""
+
+
+def snippet_set_playhead_tc(timecode: str) -> str:
+    """Move the timeline playhead to `timecode`."""
+    return f"""-- resolve-pilot: set_playhead_tc
+{_TIMELINE_PREAMBLE}local ok = timeline:SetCurrentTimecode({to_lua(timecode)})
+return {{ok = ok and true or false, timecode = {to_lua(timecode)}}}
+"""
+
+
+def snippet_apply_transitions_verify(track: str) -> str:
+    """Read back transition count on `track` after Cmd+T."""
+    specs = normalize_track_specs([track])
+    kind, idx = specs[0]
+    return f"""-- resolve-pilot: apply_transitions_verify
+{_TIMELINE_PREAMBLE}{_CLIP_ITEMS}local _, transitions_after = clip_items(timeline, {to_lua(kind)}, {int(idx)})
+return {{ok = true, transitions_after = transitions_after}}
+"""
+
+
 @_snippet
 def snippet_open_page(page: str) -> str:
     """Switch Resolve to a page: media, cut, edit, fusion, color, fairlight, deliver."""

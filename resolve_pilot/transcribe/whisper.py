@@ -105,9 +105,9 @@ def resolve_engine(engine: str = "auto") -> str:
         if found:
             return found[0]
         raise RuntimeError(
-            "No Whisper engine installed. In the resolve-pilot checkout run "
-            "pip install -e '.[transcribe]' on Apple Silicon (mlx-whisper), or "
-            "pip install -e '.[transcribe-cpu]' on Windows/Linux/Intel (faster-whisper)."
+            'No Whisper engine installed. Run `uv tool install ".[transcribe,ui]"` '
+            "on Apple Silicon (mlx-whisper), or `pip install -e '.[transcribe-cpu]'` "
+            "on Windows/Linux/Intel (faster-whisper)."
         )
     if engine not in ("mlx", "faster-whisper"):
         raise ValueError(f"engine must be 'auto', 'mlx' or 'faster-whisper', got {engine!r}")
