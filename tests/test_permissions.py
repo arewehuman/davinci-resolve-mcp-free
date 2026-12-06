@@ -33,3 +33,11 @@ def test_hint_names_the_app_and_explains_python(monkeypatch):
 def test_unknown_tree_gives_generic_hint(monkeypatch):
     monkeypatch.setattr(permissions, "responsible_app", lambda: None)
     assert "enable the app that runs this MCP server" in permissions.permission_hint("Accessibility")
+
+
+def test_accessibility_setting_tracks_macos_version(monkeypatch):
+    monkeypatch.setattr(permissions, "responsible_app", lambda: None)
+    monkeypatch.setattr(permissions.platform, "mac_ver", lambda: ("27.2.1", (), ""))
+    assert "Device Control and Data Access" in permissions.permission_hint("Accessibility")
+    monkeypatch.setattr(permissions.platform, "mac_ver", lambda: ("27.3", (), ""))
+    assert "Privacy & Security > Accessibility" in permissions.permission_hint("Accessibility")

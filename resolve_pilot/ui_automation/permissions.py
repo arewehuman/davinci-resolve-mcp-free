@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import platform
+import sys
 
 _APP = re.compile(r"^(.*?\.app)(?:/|$)")
 
@@ -53,15 +55,18 @@ def responsible_app(pid: int | None = None, max_depth: int = 16) -> str | None:
 
 
 def permission_hint(kind: str) -> str:
-    """Where to enable `kind` ("Accessibility" or "Screen Recording") for this server."""
+    """Describe the permission and the interpreter running the server."""
+    setting = kind
+    if kind == "Accessibility":
+        try:
+            version = tuple(int(part) for part in platform.mac_ver()[0].split(".")[:2])
+        except ValueError:
+            version = ()
+        if version and (27, 0) <= version < (27, 3):
+            setting = "Device Control and Data Access"
+    if kind == "Accessibility" and setting != kind:
+        setting += " (Accessibility)"
     app = responsible_app()
-    where = f"System Settings > Privacy & Security > {kind}"
-    if app is None:
-        return f"{where}: enable the app that runs this MCP server, then quit and reopen it."
-    extra = ""
-    if os.path.basename(app) == "Python.app":
-        extra = (" This is the Python interpreter that runs resolve-pilot (Claude Desktop starts "
-                 "MCP servers so that macOS asks about them, not about Claude); allowing it lets "
-                 "any script run by that Python use the permission.")
-    return (f"{where}: add and enable {app} (use the + button, then Cmd+Shift+G to paste the "
-            f"path), then restart the MCP host app.{extra}")
+    responsible = f" Responsible app: {app}." if app else ""
+    return (f"System Settings > Privacy & Security > {setting}: enable the app that runs this MCP server. Python interpreter executable: {sys.executable}; real path: "
+            f"{os.path.realpath(sys.executable)}.{responsible} Restart the host after granting access.")

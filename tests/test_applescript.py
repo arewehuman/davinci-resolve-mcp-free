@@ -6,6 +6,11 @@ import pytest
 from resolve_pilot.ui_automation import applescript
 
 
+@pytest.fixture(autouse=True)
+def no_live_resolve(monkeypatch):
+    monkeypatch.setattr(applescript, "_resolve_pids", lambda: [])
+
+
 def test_mods_to_using_single():
     assert applescript._mods_to_using("command") == "using {command down}"
 
@@ -187,3 +192,67 @@ def test_dialog_features_say_the_user_still_has_to_finish(monkeypatch, name):
     monkeypatch.setattr(ai_features, "_wait", lambda _ms: None)
     out = getattr(ai_features, name)()
     assert out["ok"] is True and out["completed"] is False and out["next_step"]
+
+
+def test_frontmost_bundle_id_parses_modern_bundle_id(monkeypatch):
+    class Result:
+        returncode = 0
+        def __init__(self, stdout):
+            self.stdout = stdout
+    responses = iter([Result("ASN:0x0-0x123:"), Result('    bundleID="com.example.App"')])
+    monkeypatch.setattr(applescript.subprocess, "run", lambda *_a, **_k: next(responses))
+    assert applescript.frontmost_bundle_id() == "com.example.App"
+
+
+def test_background_menu_walks_and_presses(monkeypatch):
+    from resolve_pilot.ui_automation import ax
+    class Node:
+        def __init__(self, title="", role="AXMenuItem", children=()):
+            self.attrs = {"AXTitle": title, "AXRole": role, "AXChildren": list(children), "AXEnabled": True}
+            self.pressed = False
+        def get(self, name):
+            return self.attrs.get(name)
+        def perform(self, action):
+            assert action == "AXPress"
+            self.pressed = True
+    item = Node("Mark In")
+    menu = Node(role="AXMenu", children=[item])
+    top = Node("Mark", children=[menu])
+    bar = Node(role="AXMenuBar", children=[top])
+    app = Node()
+    app.attrs["AXMenuBar"] = bar
+    monkeypatch.setattr(ax, "application", lambda pid: app)
+    applescript._background_menu(["Mark", "Mark In"], 123)
+    assert item.pressed
+
+
+def test_background_key_posts_pair_with_modifiers(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    posted = []
+    quartz = SimpleNamespace(kCGEventFlagMaskCommand=1, kCGEventFlagMaskShift=2,
+        kCGEventFlagMaskAlternate=4, kCGEventFlagMaskControl=8,
+        CGEventCreateKeyboardEvent=lambda _, code, down: {"code": code, "down": down},
+        CGEventSetFlags=lambda event, flags: event.update(flags=flags),
+        CGEventPostToPid=lambda pid, event: posted.append((pid, event)))
+    monkeypatch.setitem(sys.modules, "Quartz", quartz)
+    assert applescript._background_key("s", "command+shift", 42)
+    assert posted == [(42, {"code": 1, "down": True, "flags": 3}),
+                      (42, {"code": 1, "down": False, "flags": 3})]
+
+
+def test_direct_menu_does_not_focus(monkeypatch):
+    monkeypatch.setattr(applescript, "_resolve_pids", lambda: [42])
+    monkeypatch.setattr(applescript, "_background_menu", lambda path, pid: None)
+    monkeypatch.setattr(applescript, "focus_resolve", lambda: pytest.fail("must not focus"))
+    applescript.menu_pick(["Mark", "Mark In"])
+
+
+def test_ambiguous_press_is_not_retried(monkeypatch):
+    monkeypatch.setattr(applescript, "_resolve_pids", lambda: [42])
+    def fail(*args):
+        raise applescript._AmbiguousPress("timeout")
+    monkeypatch.setattr(applescript, "_background_menu", fail)
+    monkeypatch.setattr(applescript, "focus_resolve", lambda: pytest.fail("must not retry"))
+    with pytest.raises(applescript.UIAutomationError, match="outcome unknown"):
+        applescript.menu_pick(["Mark", "Mark In"])

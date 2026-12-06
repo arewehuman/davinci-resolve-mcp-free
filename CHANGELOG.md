@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- macOS UI automation recognizes modern `lsappinfo` bundle IDs and attempts background Accessibility menu presses and process-targeted keystrokes before the activation fallback. Event posting does not confirm that Resolve acted on a shortcut.
+- Permission guidance reports the interpreter and macOS 27 privacy setting; errors include activation and Accessibility diagnostics.
+
 ## 0.5.0
 
 ### Added

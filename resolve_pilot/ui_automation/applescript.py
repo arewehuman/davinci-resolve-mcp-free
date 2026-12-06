@@ -11,12 +11,17 @@ the MCP server). On first run macOS will prompt; user must approve.
 from __future__ import annotations
 
 import re
+import os
+import sys
+import logging
+import threading
 import subprocess
 import time
 from typing import Literal
 
 Page = Literal["media", "cut", "edit", "fusion", "color", "fairlight", "deliver"]
 RESOLVE_BUNDLE_ID = "com.blackmagic-design.DaVinciResolve"
+_activation = threading.local()
 
 _PAGE_SHORTCUTS: dict[Page, tuple[str, str]] = {
     # (key, modifiers) — Resolve default page shortcuts. User-customized keymaps
@@ -87,7 +92,7 @@ def frontmost_bundle_id() -> str | None:
                               capture_output=True, text=True, timeout=1.0, check=False)
         if info.returncode != 0:
             return None
-        bundle = re.search(r'"CFBundleIdentifier"="([^"]+)"', info.stdout)
+        bundle = re.search(r'(?:"CFBundleIdentifier"|bundleID)="([^"]+)"', info.stdout)
         return bundle.group(1) if bundle else None
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -100,8 +105,10 @@ def focus_resolve(wait: bool = True, timeout: float = 3.0, poll: float = 0.1) ->
     send them when this returns False (another app would receive them blind).
     """
     try:
-        osascript('tell application "DaVinci Resolve" to activate')
-    except UIAutomationError:
+        osascript(f'tell application id {_as_quoted(RESOLVE_BUNDLE_ID)} to activate')
+        _activation.result = "AppleScript activation returned successfully"
+    except UIAutomationError as exc:
+        _activation.result = f"AppleScript activation failed: {exc}"
         return False
     deadline = time.monotonic() + (max(0.0, timeout) if wait else 0.0)
     while True:
@@ -149,6 +156,107 @@ _KEY_CODES = {
 }
 
 
+
+def _diagnostics(method: str, result: str, before: str | None) -> str:
+    from . import ax
+    return (f"executable={sys.executable}; realpath={os.path.realpath(sys.executable)}; "
+            f"AXIsProcessTrusted={ax.available()}; frontmost before={before}; "
+            f"frontmost after={frontmost_bundle_id()}; Resolve pids={_resolve_pids()}; "
+            f"method={method}; result={result}")
+
+
+def _resolve_pids() -> list[int]:
+    try:
+        import AppKit
+        return [int(app.processIdentifier()) for app in
+                AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_(RESOLVE_BUNDLE_ID)]
+    except (ImportError, AttributeError, OSError):
+        try:
+            out = subprocess.run(["pgrep", "-x", "Resolve"], capture_output=True,
+                                 text=True, timeout=1, check=False)
+            return [int(pid) for pid in out.stdout.split() if pid.isdigit()]
+        except (OSError, subprocess.SubprocessError):
+            return []
+
+
+def _background_menu(path: list[str], pid: int) -> None:
+    """Walk AX children without opening menus or activating the application."""
+    from . import ax
+    current = ax.application(pid).get("AXMenuBar")
+    if current is None:
+        raise UIAutomationError("Resolve has no accessible menu bar")
+    for label in path:
+        wanted = _normalize_menu_label(label)
+        # Menu containers can be nested between named menu items.
+        pending = list(current.get("AXChildren") or [])
+        found = None
+        while pending:
+            item = pending.pop(0)
+            if item.get("AXTitle") == wanted:
+                found = item
+                break
+            if item.get("AXRole") in ("AXMenu", "AXMenuBar"):
+                pending.extend(item.get("AXChildren") or [])
+        if found is None:
+            raise UIAutomationError(f"Menu item not accessible: {wanted}")
+        current = found
+    if current.get("AXEnabled") is False:
+        raise UIAutomationError("Menu item is disabled")
+    # Once the final press is attempted its outcome may be ambiguous; never repeat it.
+    try:
+        current.perform("AXPress")
+    except Exception as exc:
+        raise _AmbiguousPress(str(exc)) from exc
+
+
+class _AmbiguousPress(UIAutomationError):
+    pass
+
+
+def _background_key(key: str, modifiers: str, pid: int) -> bool:
+    """Post a key pair; success means posted, not that Resolve acted on it."""
+    try:
+        import Quartz
+    except ImportError:
+        return False
+    codes = {"a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6,
+             "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14,
+             "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20,
+             "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28,
+             "0": 29, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37,
+             "j": 38, "k": 40, "n": 45, "m": 46}
+    code = _KEY_CODES.get(key.lower()) if len(key) != 1 else codes.get(key.lower())
+    if code is None or not pid:
+        return False
+    flags = 0
+    for mod in modifiers.lower().split("+"):
+        mod = mod.strip()
+        if mod in ("command", "cmd"):
+            flags |= Quartz.kCGEventFlagMaskCommand
+        elif mod == "shift":
+            flags |= Quartz.kCGEventFlagMaskShift
+        elif mod in ("option", "opt", "alt"):
+            flags |= Quartz.kCGEventFlagMaskAlternate
+        elif mod in ("control", "ctrl", "ctl"):
+            flags |= Quartz.kCGEventFlagMaskControl
+    if len(key) == 1 and key.isupper():
+        flags |= Quartz.kCGEventFlagMaskShift
+    events = [Quartz.CGEventCreateKeyboardEvent(None, code, down) for down in (True, False)]
+    if not all(events):
+        return False
+    for event in events:
+        Quartz.CGEventSetFlags(event, flags)
+        Quartz.CGEventPostToPid(pid, event)
+    return True
+
+
+def _failure(action: str, before: str | None, direct: str) -> UIAutomationError:
+    return UIAutomationError(
+        f"DaVinci Resolve did not become frontmost; {action} not sent. "
+        + _diagnostics("AX/CGEventPostToPid; AppleScript activate by bundle id",
+                       direct + "; " + getattr(_activation, "result", "activation result unavailable")
+                       + "; activation did not reach front", before))
+
 def send_keystroke(key: str, modifiers: str = "") -> None:
     """Send a single keystroke (with optional modifiers) to Resolve.
 
@@ -166,8 +274,13 @@ def send_keystroke(key: str, modifiers: str = "") -> None:
         if code is None:
             raise UIAutomationError(f"Unknown key name: {key}")
         cmd = f"key code {code}"
+    before = frontmost_bundle_id()
+    pids = _resolve_pids()
+    if pids and _background_key(key, modifiers, pids[0]):
+        logging.getLogger(__name__).info("keystroke posted to Resolve pid %s; acceptance unknown", pids[0])
+        return
     if not focus_resolve():
-        raise UIAutomationError("DaVinci Resolve did not become frontmost; keystroke not sent.")
+        raise _failure("keystroke", before, "CGEvent unavailable or unsupported key")
     # Scoped to Resolve's process so the keystroke cannot land in another app.
     script = f'''
 tell application "System Events"
@@ -177,7 +290,11 @@ tell application "System Events"
     end tell
 end tell
 '''
-    osascript(script)
+    try:
+        osascript(script)
+    except UIAutomationError as exc:
+        raise UIAutomationError(str(exc) + "; " + _diagnostics(
+            "AppleScript activation and System Events keystroke", str(exc), before)) from exc
 
 
 def open_page(page: Page) -> None:
@@ -206,8 +323,21 @@ def menu_pick(menu_path: list[str]) -> None:
     """
     if not menu_path:
         raise UIAutomationError("Empty menu path")
+    before = frontmost_bundle_id()
+    pids = _resolve_pids()
+    direct = "no Resolve process"
+    if pids:
+        try:
+            _background_menu(menu_path, pids[0])
+            logging.getLogger(__name__).info("menu AXPress sent to Resolve pid %s", pids[0])
+            return
+        except _AmbiguousPress as exc:
+            raise UIAutomationError("Menu press outcome unknown; not retried. " +
+                                    _diagnostics("AXPress", str(exc), before)) from exc
+        except Exception as exc:
+            direct = f"AX menu lookup failed: {exc}"
     if not focus_resolve():
-        raise UIAutomationError("DaVinci Resolve did not become frontmost; menu click not sent.")
+        raise _failure("menu click", before, direct)
     path_quoted = [_as_quoted(_normalize_menu_label(m)) for m in menu_path]
     parts = [f'click menu bar item {path_quoted[0]} of menu bar 1']
     cur = f'menu bar item {path_quoted[0]} of menu bar 1'
@@ -235,7 +365,12 @@ tell application "System Events"
     end tell
 end tell
 '''
-    if osascript(script) == "STUDIO_ONLY":
+    try:
+        result = osascript(script)
+    except UIAutomationError as exc:
+        raise UIAutomationError(str(exc) + "; " + _diagnostics(
+            "AX menu; AppleScript activation and System Events", direct + "; " + str(exc), before)) from exc
+    if result == "STUDIO_ONLY":
         raise StudioOnlyFeature(
             f"'{' > '.join(menu_path)}' is a Studio-only feature: Resolve Free "
             f"showed its upgrade dialog (dismissed with '{_UPSELL_DISMISS}')."

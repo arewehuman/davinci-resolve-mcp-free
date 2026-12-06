@@ -100,7 +100,7 @@ def test_no_permission_to_click_is_said_once_with_what_to_do(world):
     assert world.click_attempts == 1                         # it does not keep trying a click it may not make
     (left,) = out["left_for_user"]
     assert left.startswith("In DaVinci Resolve choose Workspace > Scripts > ResolvePilotBridge.")
-    assert "Privacy & Security > Accessibility" in left
+    assert "Privacy & Security >" in left
 
 
 def test_a_resolve_that_never_finishes_loading_stops_at_the_deadline(world):

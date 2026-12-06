@@ -20,7 +20,8 @@ def test_every_place_names_the_same_version():
     assert resolve_pilot.__version__ == version
     assert SERVER["version"] == version
     assert [p["version"] for p in SERVER["packages"]] == [version]
-    assert (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1].split("\n")[0] == version
+    assert version in [section.split("\n")[0] for section in
+                       (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1:]]
 
 
 def test_the_registry_entry_points_at_this_package():

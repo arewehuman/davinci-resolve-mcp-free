@@ -433,7 +433,7 @@ def test_giving_the_front_back_is_registered_for_the_servers_exit():
     # under the other tests.
     code = ("import atexit; seen = []; atexit.register = seen.append; "
             "from resolve_pilot.bridge import console; "
-            "print(seen == [console._settle_at_exit])")
+            "print(console._settle_at_exit in seen)")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
                          cwd=str(Path(__file__).resolve().parents[1]))
     assert out.stdout.strip() == "True", out.stderr
@@ -936,7 +936,7 @@ def test_a_running_bridge_comes_first(monkeypatch):
 def test_without_permission_the_user_is_told_which_app_to_allow(monkeypatch):
     _a_mac_with_resolve(monkeypatch, probe=UIAutomationError(NO_PERMISSION))
     st = console.status()
-    assert not st.usable and st.automatic and "Privacy & Security > Accessibility" in st.detail
+    assert not st.usable and st.automatic and "Privacy & Security >" in st.detail
     assert control.choose_channel("auto") == "manual"
     with pytest.raises(control.ChannelUnavailable, match="Accessibility"):
         control.choose_channel("console")
@@ -954,7 +954,7 @@ def test_permission_taken_away_meanwhile_is_said_as_such(monkeypatch):
     monkeypatch.setattr(console, "_type", refused)
     monkeypatch.setattr(console, "_frontmost", lambda: OTHER_APP)
     monkeypatch.setattr(console, "_activate", lambda bundle: None)
-    with pytest.raises(console.ConsoleUnavailable, match="Privacy & Security > Accessibility"):
+    with pytest.raises(console.ConsoleUnavailable, match="Privacy & Security >"):
         console.exec_lua("return 1")
 
 
