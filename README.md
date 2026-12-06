@@ -18,7 +18,44 @@ Every Resolve action picks the best channel by itself — Studio API, then the l
 
 If you only have the free Blackmagic download — this is for you.
 
-See [capabilities and limitations](docs/capabilities-and-limitations.md) for what has been tested on Resolve 21.2.1 Free and the remaining workarounds.
+## Where it stands (v0.5.0, DaVinci Resolve 21.2.1 Free on macOS)
+
+On Resolve 21.2.x Free only the slower **Console channel** works: Resolve comes to the front for about a second per call, so don't type in other apps while Claude is working. Full details: [capabilities and limitations](docs/capabilities-and-limitations.md).
+
+### ✅ Works today (used on real edits)
+- **Read the footage:** transcripts with word timings, every clip's source, position, track and media path, stills from the timeline or a source clip.
+- **Build an edit:** lay clips from a cut list with exact in/out points, record position and track (video, audio or both); delete clips; re-lay an edit to close gaps; cover jump cuts with B-roll.
+- **Organise:** clip colours, markers with notes, track names, enable/disable and lock, clip zoom and pan.
+- **Titles:** change the text of an existing Fusion title.
+- **Safety and review:** a checkpoint timeline before risky steps, preview renders, transcribing the render to review every cut, finding 1-frame gaps and overlaps.
+- **Scripted Fusion effects:** a keyframed Blur rendered correctly on 21.2.1 Free (it did not on 21.2.0).
+
+### 🧪 New, built and unit-tested, still needs a real-timeline test
+- `move_clips` / `ripple_shift`: move or shift clips safely: a dry-run report first, a checkpoint before acting, and a list of what will be lost.
+- `duplicate_title`: copy a title onto a free track without disturbing V1.
+- `reset_console`: reopen and clear the Console when it stops answering; read-only calls retry once automatically.
+- Track-aware append and `close_gaps` for the 1-frame gaps from 30 fps footage on 24 fps timelines.
+- Preview and queued renders reset the output size to the timeline and delete only their own job.
+- Local audio tools (ffmpeg): `measure_loudness`, dialogue levelling, music ducking.
+- Blurred backgrounds for vertical photos and video (ffmpeg).
+
+### ⛔ Not possible through Resolve's API (with workarounds)
+| Limitation | Workaround |
+|---|---|
+| Clips can't be moved in place; re-laying loses grades, OFX, transitions, volume and keyframes | Re-lay before hand work, or use `move_clips` and read its dry-run report |
+| No transitions or fades | Select the clips and press Cmd+T |
+| No clip or track volume, no Fairlight effects, no loudness reading | Prepare the audio with the ffmpeg tools, then import it |
+| Power Bin items are invisible to scripts | Keep intro, outro and title assets as files and import them by path |
+| Deliver settings can't be read back | Renders reset to the timeline size; check custom presets after a preview |
+| The fast file bridge can't start on Free 21.1.2+ | The Console channel is used instead (slower, needs Resolve in front briefly) |
+| Dragging clips or typing timecode through UI automation doesn't work | Clicks and menus work; moves are done by script |
+
+### 🛠 Still working on
+- Live tests of everything in the 🧪 list on a real 21.2.1 timeline.
+- Transitions by importing an FCPXML overlay, once we confirm Resolve keeps the dissolves.
+- Per-speaker dialogue levelling using transcript timings.
+- Fewer, grouped tools, to cut the context cost for agents.
+
 
 ### Local audio preparation
 
