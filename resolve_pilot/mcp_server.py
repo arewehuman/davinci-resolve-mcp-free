@@ -56,6 +56,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
 from resolve_pilot import __version__, _jobs, analyzers, bridge, control, luts, resolve_app, traps, verified
 from resolve_pilot.bridge import console
+from resolve_pilot.analyzers import audio_mix
 from resolve_pilot.analyzers import frames as frame_grab
 from resolve_pilot.analyzers import speech as speech_levels
 from resolve_pilot._paths import state_dir
@@ -645,6 +646,35 @@ def probe_media(path: str) -> dict[str, Any]:
     Use this first whenever you need to know what you're working with.
     """
     return analyzers.probe_media(path).to_dict()
+
+
+@tool(READ, title="Measure loudness")
+def measure_loudness(path: str) -> dict[str, Any]:
+    """Measure integrated LUFS, true peak and loudness range with local ffmpeg.
+
+    Silent or unmeasurable values are returned as null. This reads the first audio stream.
+    """
+    return audio_mix.measure(path)
+
+
+@tool(WRITE_FILES, title="Prepare dialogue audio")
+def prepare_dialogue_audio(path: str, output_path: str) -> dict[str, Any]:
+    """Write a compressed and loudness-normalised WAV from the first audio stream.
+
+    This processes the whole file; it does not distinguish speakers. Never overwrites files.
+    """
+    return audio_mix.prepare(path, output_path, "dialogue")
+
+
+@tool(WRITE_FILES, title="Prepare music audio")
+def prepare_music_audio(path: str, output_path: str, dialogue_path: str | None = None,
+                        gain_db: float = -18.0) -> dict[str, Any]:
+    """Write a quieter music WAV, optionally ducked by a synchronised dialogue file.
+
+    Both inputs must start at the same timeline position. Output contains music only;
+    import it alongside the dialogue. Never overwrites files.
+    """
+    return audio_mix.prepare(path, output_path, "music", dialogue_path, gain_db)
 
 
 @tool(READ, title="Detect scene cuts")
