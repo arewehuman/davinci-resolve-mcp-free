@@ -1,19 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+### Added
+- `ripple_delete_range(in_seconds, out_seconds, tracks="auto")` (and batch `ranges` applied last-to-first): sets In/Out via `SetMarkInOut`, honours track locks (locked tracks such as music stay untouched), triggers `Edit > Ripple Delete` via `menu_pick`, and verifies the timeline shortened by the expected frame count. Dry run by default; creates a checkpoint timeline first when `confirm=true`. Preserves clips' grades, volume, fades and normalising, unlike `move_clips`. Needs a live Resolve test.
+- `blade_at(seconds, tracks="auto")`: moves the playhead (`SetCurrentTimecode`), triggers `Timeline > Razor` via `menu_pick`, honours track locks, and verifies the clip count increased. Needs a live Resolve test.
+- `apply_transitions(track, clip_indices)`: selects clips on the track (or steps the playhead to each edit boundary when `SetSelected` is unavailable) and sends `Cmd+T` via `send_keystroke`; reports what was selected. Marked as needing a live test.
+- `transcribe_audio(detail="words_with_times")`: returns structured per-word `{index, start, end, text}` timings per segment.
+- Apple Silicon (`darwin`/`arm64`) default dependencies now include `mlx-whisper` and `numpy` so `uv tool` upgrades do not drop Whisper; the "No Whisper engine installed" error message now names `uv tool install ".[transcribe,ui]"`.
 
 ### Fixed
 - macOS UI automation recognizes modern `lsappinfo` bundle IDs and attempts background Accessibility menu presses and process-targeted keystrokes before the activation fallback. Event posting does not confirm that Resolve acted on a shortcut.
 - Permission guidance reports the interpreter and macOS 27 privacy setting; errors include activation and Accessibility diagnostics.
 
 ## 0.5.0
-
-### Unreleased
-- `ripple_delete_range(in_seconds, out_seconds, tracks="auto")` (and batch `ranges` applied last-to-first): sets In/Out via `SetMarkInOut`, honours track locks (locked tracks such as music stay untouched), triggers `Edit > Ripple Delete` via `menu_pick`, and verifies the timeline shortened by the expected frame count. Dry run by default; creates a checkpoint timeline first when `confirm=true`. Preserves clips' grades, volume, fades and normalising, unlike `move_clips`. Needs a live Resolve test.
-- `blade_at(seconds, tracks="auto")`: moves the playhead (`SetCurrentTimecode`), triggers `Timeline > Razor` via `menu_pick`, honours track locks, and verifies the clip count increased. Needs a live Resolve test.
-- `apply_transitions(track, clip_indices)`: selects clips on the track (or steps the playhead to each edit boundary when `SetSelected` is unavailable) and sends `Cmd+T` via `send_keystroke`; reports what was selected. Marked as needing a live test.
-- `transcribe_audio(detail="words_with_times")`: returns structured per-word `{index, start, end, text}` timings per segment.
-- Apple Silicon (`darwin`/`arm64`) default dependencies now include `mlx-whisper` and `numpy` so `uv tool` upgrades do not drop Whisper; the "No Whisper engine installed" error message now names `uv tool install ".[transcribe,ui]"`.
 
 ### Added
 - `move_clips` and `ripple_shift(from_seconds, by_seconds, tracks)`: re-lay media-backed clips (delete + append at the new position) with a dry-run report by default, automatic checkpoint creation before acting (`confirm=true`), property carry-over (zoom, pan, crop, opacity, clip colour, enabled), explicit loss reporting (grades, OFX, transitions, volume, keyframes), and refusal of tracks holding titles or generators unless `skip_titles_and_generators=true`. Covered by mock-Resolve tests; live 21.2.1 timeline check still needed.

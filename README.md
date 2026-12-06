@@ -18,7 +18,7 @@ Every Resolve action picks the best channel by itself — Studio API, then the l
 
 If you only have the free Blackmagic download — this is for you.
 
-## Where it stands (v0.5.0, DaVinci Resolve 21.2.1 Free on macOS)
+## Where it stands (v0.6.0, DaVinci Resolve 21.2.1 Free on macOS)
 
 On Resolve 21.2.x Free only the slower **Console channel** works: Resolve comes to the front for about a second per call, so don't type in other apps while Claude is working. Full details: [capabilities and limitations](docs/capabilities-and-limitations.md).
 
@@ -38,12 +38,16 @@ On Resolve 21.2.x Free only the slower **Console channel** works: Resolve comes 
 - Preview and queued renders reset the output size to the timeline and delete only their own job.
 - Local audio tools (ffmpeg): `measure_loudness`, dialogue levelling, music ducking.
 - Blurred backgrounds for vertical photos and video (ffmpeg).
+- `ripple_delete_range` (single or batch, last cut first): Edit > Ripple Delete on an In/Out range, so grades, volume, fades and normalising survive; locked tracks stay untouched.
+- `blade_at` (Timeline > Razor) and `apply_transitions` (Cmd+T on selected clips).
+- `transcribe_audio(detail="words_with_times")`: start and end time for every word.
+- Menu clicks and keystrokes on macOS 27: menus are pressed through Accessibility without bringing Resolve forward, keys go straight to Resolve's process.
 
 ### ⛔ Not possible through Resolve's API (with workarounds)
 | Limitation | Workaround |
 |---|---|
 | Clips can't be moved in place; re-laying loses grades, OFX, transitions, volume and keyframes | Re-lay before hand work, or use `move_clips` and read its dry-run report |
-| No transitions or fades | Select the clips and press Cmd+T |
+| No transitions or fades through the API | `apply_transitions` sends Cmd+T through the UI (needs a live test), or press Cmd+T yourself |
 | No clip or track volume, no Fairlight effects, no loudness reading | Prepare the audio with the ffmpeg tools, then import it |
 | Power Bin items are invisible to scripts | Keep intro, outro and title assets as files and import them by path |
 | Deliver settings can't be read back | Renders reset to the timeline size; check custom presets after a preview |
