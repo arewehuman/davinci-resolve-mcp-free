@@ -254,12 +254,16 @@ def tool(annotations: ToolAnnotations, title: str | None = None):
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
+            token = control.READ_ONLY_REQUEST.set(bool(
+                annotations.model_dump(by_alias=True).get("readOnlyHint")))
             try:
                 return fn(*args, **kwargs)
             except ToolError:
                 raise
             except Exception as e:
                 raise ToolError(_explain(e)) from e
+            finally:
+                control.READ_ONLY_REQUEST.reset(token)
 
         mcp.tool(title=title, annotations=annotations)(wrapper)
         _compact_registered(fn.__name__)
@@ -635,6 +639,15 @@ def _start_console(out: dict[str, Any], deadline: float) -> dict[str, Any]:
         time.sleep(2.0)
     out["left_for_user"] = [f"Resolve's Console did not answer: {error}"]
     return out
+
+
+@tool(EDIT_RESOLVE, title="Reset Resolve console")
+def reset_console() -> dict[str, Any]:
+    """Reopen and clear Resolve's Console on macOS and verify that Lua responds.
+
+    Brings Resolve to the front briefly. Requires Accessibility and Automation permission.
+    """
+    return console.reset_console()
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -2245,20 +2258,25 @@ def queue_render(
     end_seconds: Annotated[float | None, Field(gt=0, description="...to here.")] = None,
     export_audio: bool | None = None,
     channel: Channel = "auto",
+    cleanup_after_render: bool = False,
 ) -> dict[str, Any]:
     """Add the current timeline (or a part of it) to the render queue, optionally starting it.
 
     Social delivery: make_format_version(aspect='9:16') first, then queue_render(format='mp4',
     codec='H264', width=1080, height=1920). A 16:9 timeline rendered at 9:16 is letterboxed,
-    not cropped. The job's real settings come back in `settings`.
+    not cropped. The job's real settings come back in `settings`. Deliver size and frame
+    rate are reset to the timeline, and the previous format/codec is restored when readable;
+    these are not necessarily the user's prior settings. With cleanup_after_render=true,
+    wait for this started job to finish and remove only that job; otherwise leave it queued.
     """
     args = (preset, target_dir, custom_name, start, format, codec, width, height,
             start_seconds, end_seconds, export_audio)
     simple = all(v is None for v in args[4:])
     return control.perform(
-        lua_lib.snippet_render_current_timeline(*args),
-        (lambda: _studio().render_current_timeline(preset, target_dir, custom_name, start)) if simple else None,
-        channel,
+        lua_lib.snippet_render_current_timeline(*args, cleanup_after_render),
+        (lambda: _studio().render_current_timeline(preset, target_dir, custom_name, start,
+                                                   cleanup_after_render)) if simple else None,
+        channel, timeout=630 if cleanup_after_render else 60,
     )
 
 
@@ -2861,6 +2879,7 @@ _LUA_ONLY = ["bridge", "console", "manual"]  # no Studio Python path
 # Tools with a `channel` parameter default to _LIVE; tools without one need no Resolve.
 _TOOL_CHANNELS: dict[str, list[str]] = {
     "run_lua": ["bridge", "console"],
+    "reset_console": ["macos_ui"],
     "timeline_frames": ["studio", "bridge", "console"],
     "add_title": _LUA_ONLY,
     "checkpoint": _LUA_ONLY,
@@ -2874,7 +2893,7 @@ _TOOL_CHANNELS: dict[str, list[str]] = {
     "menu_pick": ["macos_ui"],
     "open_ai_feature": ["macos_ui"],
 }
-_MACOS_ONLY = {"screenshot_resolve", "send_keystroke", "menu_pick", "open_ai_feature"}
+_MACOS_ONLY = {"reset_console", "screenshot_resolve", "send_keystroke", "menu_pick", "open_ai_feature"}
 
 _CHANNEL_NOTES = {
     "studio": "Resolve Studio's Python scripting API: direct control. Studio only.",

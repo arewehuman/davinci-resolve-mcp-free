@@ -862,3 +862,29 @@ def test_a_bridge_started_without_a_working_resolve_keeps_waiting(tmp_path):
     finally:
         out = stop_bridge(proc)
     assert "stopped (stop requested)" in out and "Resolve quit" not in out
+
+
+@needs_luajit
+def test_render_resets_timeline_settings_and_deletes_only_completed_job(live_bridge):
+    bridge.exec_lua('''
+local p = mock.project
+p.render_jobs = {"other-job"}
+p.GetCurrentRenderFormatAndCodec = function() return {format="mov", codec="H264"} end
+p.GetRenderJobStatus = function(self, id) return {JobStatus="Complete"} end
+p.DeleteRenderJob = function(self, id)
+  for i, j in ipairs(self.render_jobs) do if j == id then table.remove(self.render_jobs, i); return true end end
+  return false
+end
+''')
+    result = bridge.exec_lua(lua.snippet_render_current_timeline(
+        width=640, height=360, start=True, cleanup_after_render=True)).result
+    assert result['ok'] and result['job_deleted']
+    assert result['reset']['width'] == 1920 and result['reset']['height'] == 1080
+    assert result['reset']['format_ok']
+    remaining = bridge.exec_lua('return mock.project.render_jobs').result
+    assert remaining == ['other-job']
+
+
+def test_cleanup_requires_started_render():
+    with pytest.raises(ValueError, match="requires start"):
+        lua.snippet_render_current_timeline(cleanup_after_render=True)

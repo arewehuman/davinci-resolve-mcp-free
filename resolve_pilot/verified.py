@@ -121,6 +121,7 @@ LIVE_CONSOLE_21_2_1: dict[str, str] = {
 
 # Tools that need Resolve but have not been run in it yet, with what to check.
 NOT_YET: dict[str, str] = {
+    "reset_console": "reopen, clear and verify Lua on macOS",
     "send_keystroke": "keystrokes reach Resolve only when it is frontmost",
     "open_ai_feature": "Studio-only features in Free answer ok: false and leave no dialog open",
 }

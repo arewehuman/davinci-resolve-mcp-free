@@ -161,6 +161,7 @@ The test suite runs against a mock of Resolve's API, so this table records what 
 |---|---|---|---|
 | `resolve_pilot_status` | bridge heartbeat, Resolve's process | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.1 Free, macOS (Console window) | channel switches from manual to bridge<br>21.2.0: channel is console<br>21.2.1: detected 21.2.1 Free and selected console |
 | `setup_bridge` | Resolve's Scripts folder | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | install into Workspace › Scripts, status; start with the bridge already running and from a closed Resolve (the menu click: tests only)<br>21.2.0: start with Resolve open: the Console answers, no bridge |
+| `reset_console` | macOS UI | not yet | reopen, clear and verify Lua on macOS |
 | `export_fcpxml` | a file you import | ✅ 20.3 Free, macOS (file import) | imported with import_timeline: clips, dissolves, the music bed on its own audio track; a 198-clip cut of 10 phone clips frame for frame, turned sources arriving turned and zoomed to fit |
 | `export_srt` | a file you import | ✅ 20.3 Free, macOS (file import) | non-ASCII captions |
 | `get_resolve_state` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.1 Free, macOS (Console window) | <br>21.2.0: 198 clips with their sources; markers<br>21.2.1: empty scratch project and timeline list |

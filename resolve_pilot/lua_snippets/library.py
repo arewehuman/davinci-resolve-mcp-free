@@ -1639,12 +1639,15 @@ def snippet_render_current_timeline(
     start_seconds: float | None = None,
     end_seconds: float | None = None,
     export_audio: bool | None = None,
+    cleanup_after_render: bool = False,
 ) -> str:
     """Queue the current timeline (or a range of it) for render; optionally start rendering.
 
     A preset is loaded first, then format/codec, size, range and audio override it. The
     job's real settings are read back from the render queue.
     """
+    if cleanup_after_render and not start:
+        raise ValueError("cleanup_after_render requires start=true")
     settings: dict[str, Any] = {"TargetDir": os.path.expanduser(target_dir)}
     if custom_name:
         settings["CustomName"] = custom_name
@@ -1669,10 +1672,30 @@ def snippet_render_current_timeline(
 {_TIMELINE_PREAMBLE}{_TIMELINE_FPS}local preset, fmt, codec, rng = {to_lua(preset)}, {to_lua(format)}, {to_lua(codec)}, {to_lua(rng)}
 local settings = {to_lua(settings)}
 local page = resolve:GetCurrentPage()
+local previous_format = project.GetCurrentRenderFormatAndCodec and project:GetCurrentRenderFormatAndCodec() or nil
+local changed = false
 local function finish(r)
+  if changed then
+    local w = tonumber(timeline:GetSetting("timelineResolutionWidth")) or tonumber(project:GetSetting("timelineResolutionWidth"))
+    local h = tonumber(timeline:GetSetting("timelineResolutionHeight")) or tonumber(project:GetSetting("timelineResolutionHeight"))
+    local reset = {{}}
+    if w and h then reset.FormatWidth, reset.FormatHeight = w, h end
+    if fps then reset.FrameRate = fps end
+    r.reset = {{width = w, height = h, frame_rate = fps,
+      settings_ok = project:SetRenderSettings(reset) and true or false}}
+    if previous_format and previous_format.format and previous_format.codec then
+      r.reset.format = previous_format.format
+      r.reset.codec = previous_format.codec
+      r.reset.format_ok = project:SetCurrentRenderFormatAndCodec(previous_format.format, previous_format.codec) and true or false
+    else
+      r.reset.format_warning = "Previous format and codec could not be read; check Deliver."
+    end
+    if not w or not h then r.reset.warning = "Timeline resolution unavailable; check Deliver." end
+  end
   if page and resolve:GetCurrentPage() ~= page then resolve:OpenPage(page) end
   return r
 end
+changed = true
 if preset and not project:LoadRenderPreset(preset) then
   return finish({{ok = false, error = "Unknown render preset: " .. preset,
     available_presets = project:GetRenderPresetList()}})
@@ -1718,13 +1741,32 @@ end
 local got
 for _, j in ipairs(project:GetRenderJobList() or {{}}) do if j.JobId == job then got = j end end
 local go = {to_lua(bool(start))}
-if go then project:StartRendering(job) end
+local started = not go or project:StartRendering(job)
 local r = {{ok = true, job_id = job, timeline = timeline:GetName(), preset = preset, rendering = go}}
 if got then
   r.settings = {{format = got.VideoFormat, codec = got.VideoCodec, width = got.FormatWidth,
     height = got.FormatHeight, frame_rate = got.FrameRate, audio = got.IsExportAudio,
     start_seconds = (got.MarkIn - start) / fps, end_seconds = (got.MarkOut + 1 - start) / fps,
     output = (got.TargetDir or "") .. {to_lua(os.sep)} .. (got.OutputFilename or "")}}
+end
+if go and not started then
+  r.ok = false; r.error = "Resolve did not start the render."
+  if {to_lua(cleanup_after_render)} then r.job_deleted = project:DeleteRenderJob(job) and true or false end
+end
+if {to_lua(cleanup_after_render)} and go and started then
+  local deadline = os.time() + 600
+  repeat
+    local status = project:GetRenderJobStatus(job) or {{}}
+    if status.JobStatus == "Complete" or status.JobStatus == "Failed" or status.JobStatus == "Cancelled" then
+      r.render_status = status.JobStatus
+      r.rendering = false
+      r.job_deleted = project:DeleteRenderJob(job) and true or false
+      if status.JobStatus ~= "Complete" or not r.job_deleted then r.ok = false end
+      break
+    end
+    if bmd and bmd.wait then bmd.wait(0.25) end
+  until os.time() >= deadline
+  if not r.render_status then r.ok = false; r.error = "Render did not finish; its job was kept in the queue." end
 end
 return finish(r)
 """
@@ -1735,7 +1777,9 @@ def snippet_render_all_timelines(preset: str = "H.264 Master", out_dir: str = "~
     """Queue every timeline in the project for render with the given preset, then start."""
     out_dir = os.path.expanduser(out_dir)
     return f"""-- resolve-pilot: render_all_timelines
-{_PROJECT_PREAMBLE}local n_tl = project:GetTimelineCount()
+{_PROJECT_PREAMBLE}local original = project:GetCurrentTimeline()
+local previous_format = project.GetCurrentRenderFormatAndCodec and project:GetCurrentRenderFormatAndCodec() or nil
+local n_tl = project:GetTimelineCount()
 local queued = 0
 for i = 1, n_tl do
   local tl = project:GetTimelineByIndex(i)
@@ -1747,7 +1791,19 @@ for i = 1, n_tl do
 end
 print(string.format("[resolve-pilot] Queued %d render jobs.", queued))
 project:StartRendering()
-return {{ok = true, queued = queued}}
+if original then project:SetCurrentTimeline(original) end
+local w = original and tonumber(original:GetSetting("timelineResolutionWidth")) or tonumber(project:GetSetting("timelineResolutionWidth"))
+local h = original and tonumber(original:GetSetting("timelineResolutionHeight")) or tonumber(project:GetSetting("timelineResolutionHeight"))
+local fps = original and tonumber(original:GetSetting("timelineFrameRate")) or tonumber(project:GetSetting("timelineFrameRate"))
+local settings = {{}}
+if w and h then settings.FormatWidth, settings.FormatHeight = w, h end
+if fps then settings.FrameRate = fps end
+local reset = {{width=w, height=h, frame_rate=fps, settings_ok=project:SetRenderSettings(settings) and true or false}}
+if previous_format and previous_format.format and previous_format.codec then
+  reset.format, reset.codec = previous_format.format, previous_format.codec
+  reset.format_ok = project:SetCurrentRenderFormatAndCodec(previous_format.format, previous_format.codec) and true or false
+else reset.format_warning = "Previous format and codec could not be read; check Deliver." end
+return {{ok = true, queued = queued, reset = reset}}
 """
 
 

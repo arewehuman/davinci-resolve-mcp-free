@@ -9,7 +9,8 @@
 ### Changed
 - Append without a record position uses the requested track's last actual end; `close_gaps` can join explicitly adjacent clips at the previous clip's measured end. These changes need a live Resolve timeline test.
 - A two-second synthetic video with a keyframed scripted Blur rendered correctly on Resolve 21.2.1.7 Free; the scratch project and render job were deleted afterward.
-- Console reset and automatic Deliver-setting restoration remain unfinished. Resolve 21.2.1 exposes no `GetRenderSettings`; in a scratch test a saved and reloaded preset did not restore the changed output size. `queue_render` leaves its requested job in the queue.
+- `reset_console` reopens and clears the Console and checks Lua; read-only calls retry once after a reset, while edits are never automatically repeated. The reset action still needs a live permission-enabled test.
+- Resolve 21.2.1 exposes no `GetRenderSettings` and a saved preset did not restore the changed output size. Render operations reset dimensions and frame rate to the current timeline and restore the prior format and codec when readable, reporting the result; `queue_render(cleanup_after_render=true, start=true)` waits and deletes only its completed job, while normal queueing leaves jobs in place. A 640×360 scratch render was reset to 1920×1080 and its job deleted on 21.2.1 Free.
 
 ### Resolve 21.2.1 Free live check (macOS)
 - Console channel returned version 21.2.1.7, project list and an empty scratch project state. The scratch project was closed and deleted after testing.
