@@ -341,7 +341,7 @@ def _bridge_on_this_resolve(resolve_version: str | None, studio: bool) -> tuple[
         return False, (
             f"Resolve {resolve_version} Free: the bridge cannot start. Workspace > Scripts entries "
             "start nothing, and the Console's Lua cannot reach files: io, ffi, dofile, require and "
-            "the bmd file, clipboard and process functions are gone (measured on 21.2.0 Free; "
+            "bmd readfile/writefile and other file access functions are absent (measured on 21.2.1 and 21.2.0 Free; "
             "reported on 21.1.2). On macOS the tools reach Resolve through its Console window "
             "instead (channel 'console', measured on 21.2.0 Free): the server types the Lua into "
             "Workspace > Console and reads the answer, with Resolve left in the background. "
