@@ -255,6 +255,22 @@ end
 function Timeline:GetCurrentVideoItem() return self.tracks.video[1][1] end
 function Timeline:GetCurrentTimecode() return self.playhead or "01:00:00:00" end
 function Timeline:SetCurrentTimecode(tc) self.playhead = tc; return true end
+function Timeline:SetMarkInOut(mark_in, mark_out, mark_type)
+  self.mark_in = mark_in
+  self.mark_out = mark_out
+  self.mark_type = mark_type or "all"
+  return true
+end
+function Timeline:GetMarkInOut()
+  if self.mark_in == nil then return {} end
+  return { video = { ["in"] = self.mark_in, out = self.mark_out }, audio = { ["in"] = self.mark_in, out = self.mark_out } }
+end
+function Timeline:ClearMarkInOut()
+  self.mark_in = nil
+  self.mark_out = nil
+  self.mark_type = nil
+  return true
+end
 
 -- MediaPool / Project ------------------------------------------------------------
 local Project = {}

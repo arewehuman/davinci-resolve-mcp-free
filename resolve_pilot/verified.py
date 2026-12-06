@@ -127,6 +127,9 @@ NOT_YET: dict[str, str] = {
     "move_clips": "dry-run report, checkpoint creation, re-lay and property carry-over on a scratch timeline",
     "ripple_shift": "multi-track shift, title/generator guard, checkpoint and re-lay on a scratch timeline",
     "duplicate_title": "duplicate Text+ and compound-clip titles onto a free track above V1",
+    "ripple_delete_range": "SetMarkInOut + Edit > Ripple Delete with track locks, checkpoint, and frame-count verification",
+    "blade_at": "SetCurrentTimecode + Timeline > Razor with clip-count verification",
+    "apply_transitions": "select clips on track and send Cmd+T via send_keystroke",
 }
 
 UNTESTED = ("No tool has been run by the maintainers through Resolve Studio's Python API (the "

@@ -893,9 +893,9 @@ def transcribe_audio(
     engine: Literal["auto", "mlx", "faster-whisper"] = "auto",
     word_timestamps: Annotated[bool, Field(description=(
         "Record each word's time (needed for word-level cuts). false is a little faster."))] = True,
-    detail: Annotated[Literal["segments", "words"], Field(description=(
-        "'words' lists every word with its index, '[12] 31.20-35.90 0:So 1:today (0.8s) 2:we', "
-        "where (0.8s) is a measured pause; address a word as '12.1' in drop_words."))] = "segments",
+    detail: Annotated[Literal["segments", "words", "words_with_times"], Field(description=(
+        "'words' lists every word with its index, '[12] 31.20-35.90 0:So 1:today (0.8s) 2:we'; "
+        "'words_with_times' returns per-word {index, start, end, text} objects."))] = "segments",
     offset: Annotated[int, Field(ge=0, description="First segment to return (for paging).")] = 0,
     limit: Annotated[int, Field(ge=0, description="Segments to return; 0 = all.")] = 300,
     wait_seconds: Annotated[float, Field(ge=0, le=600, description="How long to wait before returning status='running'.")] = 45.0,
@@ -923,7 +923,9 @@ def transcribe_audio(
     has_words = any(s.get("words") for s in segs)
     levels = transcripts.transcript_levels(res)
     if detail == "words":
-        shown = wordcut.format_words(transcripts.transcript_segments(res), levels, offset, limit)
+        shown: list[Any] = wordcut.format_words(transcripts.transcript_segments(res), levels, offset, limit)
+    elif detail == "words_with_times":
+        shown = wordcut.format_words_with_times(transcripts.transcript_segments(res), offset, limit)
     else:
         shown = transcripts.format_segments(segs, offset, limit)
     out = {
@@ -1946,6 +1948,273 @@ def ripple_shift(
         finally:
             control.READ_ONLY_REQUEST.reset(token)
     return control.perform(code, None, channel, timeout=120.0)
+
+
+class RippleRange(BaseModel):
+    in_seconds: float = Field(ge=0, description="Range start in seconds from timeline start.")
+    out_seconds: float = Field(gt=0, description="Range end in seconds from timeline start (exclusive).")
+
+    @model_validator(mode="after")
+    def _check_order(self) -> "RippleRange":
+        if self.out_seconds <= self.in_seconds:
+            raise ValueError("out_seconds must be greater than in_seconds")
+        return self
+
+
+def _normalize_ripple_ranges(
+    in_seconds: float | None,
+    out_seconds: float | None,
+    ranges: list[RippleRange] | None,
+) -> list[tuple[float, float]]:
+    if ranges is not None:
+        if in_seconds is not None or out_seconds is not None:
+            raise ValueError("Give either in_seconds/out_seconds or ranges, not both.")
+        pairs = [(float(r.in_seconds), float(r.out_seconds)) for r in ranges]
+    elif in_seconds is not None and out_seconds is not None:
+        if out_seconds <= in_seconds:
+            raise ValueError("out_seconds must be greater than in_seconds.")
+        pairs = [(float(in_seconds), float(out_seconds))]
+    else:
+        raise ValueError("Give either (in_seconds, out_seconds) or ranges.")
+    asc = sorted(pairs, key=lambda r: (r[0], r[1]))
+    for i in range(1, len(asc)):
+        if asc[i][0] < asc[i - 1][1]:
+            raise ValueError(
+                f"Ranges must not overlap: {asc[i - 1][0]:.3f}-{asc[i - 1][1]:.3f} "
+                f"and {asc[i][0]:.3f}-{asc[i][1]:.3f}."
+            )
+    return sorted(pairs, key=lambda r: (r[0], r[1]), reverse=True)
+
+
+@tool(DESTRUCTIVE, title="Ripple delete range (macOS)")
+def ripple_delete_range(
+    in_seconds: Annotated[float | None, Field(ge=0, description=(
+        "Single-range start in seconds from timeline start. Omit when passing ranges."))] = None,
+    out_seconds: Annotated[float | None, Field(gt=0, description=(
+        "Single-range end in seconds from timeline start. Omit when passing ranges."))] = None,
+    ranges: Annotated[list[RippleRange] | None, Field(min_length=1, description=(
+        "Batch mode: list of {in_seconds, out_seconds} ranges; applied LAST TO FIRST."))] = None,
+    tracks: Annotated[list[str] | Literal["auto"] | None, Field(description=(
+        "'auto' (default) honours existing track locks (locked tracks such as music stay untouched). "
+        "Or pass specific tracks e.g. ['V1', 'A1'] to temporarily lock other unlocked tracks."))] = "auto",
+    confirm: Annotated[bool, Field(description=(
+        "Dry run by default (lists frame ranges and affected tracks). "
+        "Pass confirm=true to create a checkpoint and run Edit > Ripple Delete."))] = False,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Ripple-delete one or more time ranges via In/Out marks and Edit > Ripple Delete (macOS).
+
+    Unlike move_clips/ripple_shift, Edit > Ripple Delete keeps clips' grades, volume, fades
+    and normalising intact. Honours track locks, applies batch ranges last-to-first so earlier
+    times do not shift, creates a checkpoint timeline first when confirm=true, and verifies
+    after each cut that the timeline shortened by the expected number of frames.
+    """
+    _require_macos("ripple_delete_range")
+    sorted_ranges = _normalize_ripple_ranges(in_seconds, out_seconds, ranges)
+    plan_code = lua_lib.snippet_ripple_delete_plan(sorted_ranges, tracks)
+    if not confirm:
+        token = control.READ_ONLY_REQUEST.set(True)
+        try:
+            plan = control.perform(plan_code, None, channel)
+        finally:
+            control.READ_ONLY_REQUEST.reset(token)
+        if not plan.get("ok"):
+            return plan
+        return {
+            **plan,
+            "dry_run": True,
+            "order": "last_to_first",
+            "note": "Dry run only: nothing was changed. Call again with confirm=true to checkpoint and ripple-delete.",
+        }
+
+    plan = control.perform(plan_code, None, channel)
+    if not plan.get("ok"):
+        return plan
+
+    import datetime as _dt
+    label = f"before ripple_delete_range {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    temp_locks = plan.get("temp_lock_tracks") or []
+    prep = control.perform(lua_lib.snippet_ripple_delete_prepare(label, temp_locks), None, channel, timeout=120.0)
+    if not prep.get("ok"):
+        return prep
+
+    from resolve_pilot.ui_automation import menu_pick as ui_menu_pick
+    results: list[dict[str, Any]] = []
+    error_out: dict[str, Any] | None = None
+    try:
+        for r in plan["ranges"]:
+            mark = control.perform(
+                lua_lib.snippet_ripple_delete_mark(r["in_frame"], r["mark_out"]), None, channel)
+            if not mark.get("ok"):
+                error_out = mark
+                break
+            ui_res = _ui_call(ui_menu_pick, ["Edit", "Ripple Delete"])
+            if not ui_res.get("ok"):
+                error_out = ui_res
+                break
+            ver = control.perform(lua_lib.snippet_ripple_delete_verify(), None, channel)
+            if not ver.get("ok"):
+                error_out = ver
+                break
+            removed = int(mark["before_end"]) - int(ver["after_end"])
+            expected = int(r["expected_frames"])
+            results.append({
+                "in_seconds": r["in_seconds"],
+                "out_seconds": r["out_seconds"],
+                "in_frame": r["in_frame"],
+                "mark_out": r["mark_out"],
+                "expected_frames": expected,
+                "frames_removed": removed,
+                "verified": removed == expected,
+            })
+    finally:
+        if temp_locks:
+            control.perform(lua_lib.snippet_restore_track_locks(temp_locks), None, channel)
+
+    if error_out is not None:
+        return {
+            **error_out,
+            "dry_run": False,
+            "checkpoint": prep.get("checkpoint"),
+            "affected_tracks": plan["affected_tracks"],
+            "locked_tracks": plan["locked_tracks"],
+            "ranges": results,
+        }
+
+    all_ok = all(item["verified"] for item in results)
+    return {
+        "ok": all_ok,
+        "dry_run": False,
+        "checkpoint": prep.get("checkpoint"),
+        "timeline": plan["timeline"],
+        "fps": plan["fps"],
+        "order": "last_to_first",
+        "affected_tracks": plan["affected_tracks"],
+        "locked_tracks": plan["locked_tracks"],
+        "ranges": results,
+        "total_expected_frames": sum(item["expected_frames"] for item in results),
+        "total_frames_removed": sum(item["frames_removed"] for item in results),
+    }
+
+
+@tool(DESTRUCTIVE, title="Blade at time (macOS)")
+def blade_at(
+    seconds: Annotated[float, Field(ge=0, description="Timeline position in seconds to split at.")],
+    tracks: Annotated[list[str] | Literal["auto"] | None, Field(description=(
+        "'auto' (default) splits all unlocked tracks. Or pass specific tracks e.g. ['V1', 'A1']."))] = "auto",
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Move the playhead to `seconds` and trigger Timeline > Razor (macOS).
+
+    Honours track locks (and temporarily locks other unlocked tracks when `tracks` is explicit),
+    then verifies that the clip count on affected tracks increased.
+    """
+    _require_macos("blade_at")
+    prep = control.perform(lua_lib.snippet_blade_prepare(seconds, tracks), None, channel)
+    if not prep.get("ok"):
+        return prep
+    temp_locks = prep.get("temp_lock_tracks") or []
+    from resolve_pilot.ui_automation import menu_pick as ui_menu_pick
+    try:
+        ui_res = _ui_call(ui_menu_pick, ["Timeline", "Razor"])
+        if not ui_res.get("ok"):
+            return {
+                **ui_res,
+                "seconds": seconds,
+                "frame": prep["frame"],
+                "timecode": prep["timecode"],
+                "affected_tracks": prep["affected_tracks"],
+            }
+        ver = control.perform(
+            lua_lib.snippet_blade_verify(prep["affected_specs"], temp_locks), None, channel)
+        temp_locks = []
+    finally:
+        if temp_locks:
+            control.perform(lua_lib.snippet_restore_track_locks(temp_locks), None, channel)
+
+    if not ver.get("ok"):
+        return ver
+    before = int(prep["clips_before"])
+    after = int(ver["clips_after"])
+    added = after - before
+    verified = added > 0
+    out: dict[str, Any] = {
+        "ok": verified,
+        "seconds": seconds,
+        "frame": prep["frame"],
+        "timecode": prep["timecode"],
+        "affected_tracks": prep["affected_tracks"],
+        "locked_tracks": prep["locked_tracks"],
+        "clips_before": before,
+        "clips_after": after,
+        "clips_added": added,
+        "verified": verified,
+    }
+    if not verified:
+        out["hint"] = "Clip count did not increase; the playhead may be in a gap or at an existing edit point."
+    return out
+
+
+@tool(DESTRUCTIVE, title="Apply default transitions (macOS)")
+def apply_transitions(
+    track: Annotated[str, Field(description="Target track, e.g. 'V1', 'video:1', 'A1', 'audio:1'.")],
+    clip_indices: Annotated[list[int], Field(min_length=1, description=(
+        "0-based clip indices on the track (transitions not counted)."))],
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Select clips on `track` and send Cmd+T to apply Resolve's default transition (macOS).
+
+    Uses TimelineItem:SetSelected when available, otherwise moves the playhead to each
+    selected clip's edit boundary before sending Cmd+T. Needs a live Resolve test.
+    """
+    _require_macos("apply_transitions")
+    prep = control.perform(lua_lib.snippet_apply_transitions_prepare(track, clip_indices), None, channel)
+    if not prep.get("ok"):
+        return prep
+    from resolve_pilot.ui_automation import send_keystroke as ui_send_keystroke
+    method = prep["selection_method"]
+    positions = prep.get("positions") or []
+    if method == "api_select":
+        ui_res = _ui_call(ui_send_keystroke, "t", "command")
+        if not ui_res.get("ok"):
+            return {
+                **ui_res,
+                "track": prep["track"],
+                "selected_clips": prep["selected_clips"],
+                "selection_method": method,
+                "needs_live_test": True,
+            }
+    else:
+        for i, tc in enumerate(positions):
+            if i > 0:
+                step = control.perform(lua_lib.snippet_set_playhead_tc(tc), None, channel)
+                if not step.get("ok"):
+                    return {**step, "track": prep["track"], "selected_clips": prep["selected_clips"],
+                            "selection_method": method, "needs_live_test": True}
+            ui_res = _ui_call(ui_send_keystroke, "t", "command")
+            if not ui_res.get("ok"):
+                return {
+                    **ui_res,
+                    "track": prep["track"],
+                    "selected_clips": prep["selected_clips"],
+                    "selection_method": method,
+                    "needs_live_test": True,
+                }
+    ver = control.perform(lua_lib.snippet_apply_transitions_verify(track), None, channel)
+    if not ver.get("ok"):
+        return ver
+    before = int(prep["transitions_before"])
+    after = int(ver["transitions_after"])
+    return {
+        "ok": True,
+        "track": prep["track"],
+        "selected_clips": prep["selected_clips"],
+        "selection_method": method,
+        "transitions_before": before,
+        "transitions_after": after,
+        "transitions_added": after - before,
+        "needs_live_test": True,
+    }
 
 
 class MarkerSpec(BaseModel):
@@ -2990,8 +3259,14 @@ _TOOL_CHANNELS: dict[str, list[str]] = {
     "send_keystroke": ["macos_ui"],
     "menu_pick": ["macos_ui"],
     "open_ai_feature": ["macos_ui"],
+    "ripple_delete_range": ["bridge", "console", "macos_ui"],
+    "blade_at": ["bridge", "console", "macos_ui"],
+    "apply_transitions": ["bridge", "console", "macos_ui"],
 }
-_MACOS_ONLY = {"reset_console", "screenshot_resolve", "send_keystroke", "menu_pick", "open_ai_feature"}
+_MACOS_ONLY = {
+    "reset_console", "screenshot_resolve", "send_keystroke", "menu_pick",
+    "open_ai_feature", "ripple_delete_range", "blade_at", "apply_transitions",
+}
 
 _CHANNEL_NOTES = {
     "studio": "Resolve Studio's Python scripting API: direct control. Studio only.",

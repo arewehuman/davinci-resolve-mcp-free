@@ -338,6 +338,28 @@ def format_words(segments: list[Segment], levels: list[float] | None,
     return lines
 
 
+def format_words_with_times(
+    segments: list[Segment],
+    offset: int = 0,
+    limit: int = 200,
+) -> list[dict]:
+    """Structured per-word start/end times for each segment in [offset : offset + limit]."""
+    rows = list(enumerate(segments))[offset:offset + limit if limit > 0 else None]
+    out: list[dict] = []
+    for i, seg in rows:
+        out.append({
+            "index": i,
+            "start": round(seg.start, 3),
+            "end": round(seg.end, 3),
+            "text": seg.text.strip(),
+            "words": [
+                {"index": j, "start": round(w.start, 3), "end": round(w.end, 3), "text": w.text}
+                for j, w in enumerate(seg.words)
+            ],
+        })
+    return out
+
+
 # ── Candidates for cleaning up speech ───────────────────────────────────────
 
 # Sounds of hesitation in any language: uh, um, erm, hmm, mm, ah, Turkish ı / ıh / ee.
