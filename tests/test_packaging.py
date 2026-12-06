@@ -20,8 +20,10 @@ def test_every_place_names_the_same_version():
     assert resolve_pilot.__version__ == version
     assert SERVER["version"] == version
     assert [p["version"] for p in SERVER["packages"]] == [version]
-    assert version in [section.split("\n")[0] for section in
-                       (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1:]]
+    headings = re.findall(r"(?m)^## (.+)$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    # Unreleased notes sit above the released version. The first version heading is that version.
+    released = [h for h in headings if h != "Unreleased"]
+    assert released[0] == version
 
 
 def test_the_registry_entry_points_at_this_package():

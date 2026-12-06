@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.2
+
+Merged the November audit fixes (`docs/audit-2026-11.md`) into `main`.
+
+### Added
+- `grab_frames`, `scene_frames`, `read_video`, `timeline_frames`, and `screenshot_resolve` accept `keep_files=true` to keep exported images on disk and return their paths in `files`.
+- Portable tool schemas (no `$ref`, `oneOf`, `anyOf`, or `const`) so Claude, Codex, Gemini, Cursor, and other MCP agents can call every tool; `RESOLVE_PILOT_TOOLSET=core` lists the 15 talking-footage tools while the default `full` lists all 63.
+- Multi-agent setup docs and config templates in `examples/`, `AGENTS.md` (with `CLAUDE.md` and `GEMINI.md` pointers), and agent-neutral server instructions and package description.
+
+### Fixed
+- Console channel (macOS): keeps a server-opened Console window parked out of sight via Accessibility (`RESOLVE_PILOT_CONSOLE_WINDOW=hide`, `keep` for prior behaviour), checks window title/subrole so dialogs such as Edit Marker are never typed into, and handles System Events Apple event denials (`-1743`).
+- macOS process/window checks and permissions: `is_resolve_running()` checks `lsappinfo` by bundle ID first (falling back to `pgrep -x Resolve`) without touching System Events, `find_resolve_windows()` matches by Resolve bundle PID, `setup_bridge(action="start")` fails fast on osascript/TCC errors, permission hints name the responsible app accurately, and Resolve Studio is detected reliably at the standard macOS bundle path.
+- `grade_clips(verify=true)` and Studio `timeline_frames` switch off Deliver to Edit before `ExportCurrentFrameAsStill` and switch back afterward.
+- `detect_scenes`, `scene_frames`, `detect_beats`, `analyze_quality`, `plan_from_scenes`, and `add_quality_markers` run ffmpeg analyses as cached background jobs, keeping default waits under 50 s (`45 s`) so clients with 60 s tool timeouts do not cancel them.
+- Explicit `null` is accepted for optional tool arguments on both mcp 1.x and 2.x; schema compaction logs failures to stderr; Accessibility hints are added only on assistive-access denials.
+- Resolve API failure handling: `append_clips` refuses a requested timeline frame rate if Resolve does not keep it, `add_subtitles` does not append when subtitle track 1 stays occupied, `render_all_timelines` skips refused presets/settings, `run_lua` reports failed scripts as tool errors, and `dump_project_info` reports an error when no project is open.
+- `resolve://state` reads Resolve through the Console when a quiet read is ready; the file bridge quotes its folder before creating it; the unused Speed Warp helper was removed.
+
 ## 0.6.1
 
 ### Fixed
