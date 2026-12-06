@@ -1871,6 +1871,83 @@ def remove_clips(
         code, lambda: _studio().remove_clips(indices, track_type, track_index, names, ripple), channel)
 
 
+@tool(DESTRUCTIVE, title="Move clips")
+def move_clips(
+    indices: Annotated[list[int], Field(min_length=1, description=(
+        "0-based clip indices on the track, as get_resolve_state(include_clips=true) lists them."))],
+    track_type: Literal["video", "audio"] = "video",
+    track_index: Annotated[int, Field(ge=1)] = 1,
+    by_seconds: Annotated[float | None, Field(description=(
+        "Shift the selected clips by this many seconds (positive = right, negative = left). "
+        "Give either by_seconds or to_seconds."))] = None,
+    to_seconds: Annotated[float | None, Field(ge=0, description=(
+        "Move the first selected clip to this timeline position in seconds (preserving relative "
+        "spacing of the other selected clips). Give either by_seconds or to_seconds."))] = None,
+    to_track: Annotated[int | None, Field(ge=1, description=(
+        "Destination track index on the same track_type (added if needed). Default: same track."))] = None,
+    skip_titles_and_generators: Annotated[bool, Field(description=(
+        "Skip title/generator items that have no media pool item instead of refusing."))] = False,
+    confirm: Annotated[bool, Field(description=(
+        "Dry run by default (returns what will be carried over and what will be lost). "
+        "Pass confirm=true to create a checkpoint and re-lay the clips."))] = False,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Move timeline clips by deleting and re-appending them at the new position.
+
+    Resolve's scripting API cannot move existing clips, so this re-lays media-backed clips
+    and copies back readable properties (zoom, pan, crop, opacity, clip colour, enabled),
+    while grades, OFX, transitions, volume and keyframes are LOST. Returns a dry-run report
+    by default; only acts when confirm=true, after creating a checkpoint timeline.
+    """
+    import datetime as _dt
+    label = f"before move_clips {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    code = lua_lib.snippet_move_clips(
+        indices, track_type, track_index, by_seconds, to_seconds, to_track,
+        skip_titles_and_generators, confirm, label)
+    if not confirm:
+        token = control.READ_ONLY_REQUEST.set(True)
+        try:
+            return control.perform(code, None, channel)
+        finally:
+            control.READ_ONLY_REQUEST.reset(token)
+    return control.perform(code, None, channel, timeout=120.0)
+
+
+@tool(DESTRUCTIVE, title="Ripple shift clips")
+def ripple_shift(
+    from_seconds: Annotated[float, Field(ge=0, description=(
+        "Shift clips starting at or after this timeline position (seconds from timeline start)."))],
+    by_seconds: Annotated[float, Field(description=(
+        "Offset in seconds (positive = right, negative = left; must be non-zero)."))],
+    tracks: Annotated[list[str] | None, Field(description=(
+        "Tracks to shift, e.g. ['video:1', 'audio:1'] or ['V1', 'A1']. Omit for all video and audio tracks."))] = None,
+    skip_titles_and_generators: Annotated[bool, Field(description=(
+        "Skip title/generator items that have no media pool item instead of refusing."))] = False,
+    confirm: Annotated[bool, Field(description=(
+        "Dry run by default (returns what will be carried over and what will be lost). "
+        "Pass confirm=true to create a checkpoint and re-lay the clips."))] = False,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Shift all clips at or after from_seconds by by_seconds across tracks (dry-run by default).
+
+    Re-lays media-backed clips (delete + append) and copies back readable properties (zoom, pan,
+    crop, opacity, clip colour, enabled), while grades, OFX, transitions, volume and keyframes
+    are LOST. Refuses tracks holding titles or generators unless skip_titles_and_generators=true.
+    Only acts when confirm=true, after creating a checkpoint timeline.
+    """
+    import datetime as _dt
+    label = f"before ripple_shift {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    code = lua_lib.snippet_ripple_shift(
+        from_seconds, by_seconds, tracks, skip_titles_and_generators, confirm, label)
+    if not confirm:
+        token = control.READ_ONLY_REQUEST.set(True)
+        try:
+            return control.perform(code, None, channel)
+        finally:
+            control.READ_ONLY_REQUEST.reset(token)
+    return control.perform(code, None, channel, timeout=120.0)
+
+
 class MarkerSpec(BaseModel):
     frame: int | None = Field(None, ge=0, description="Frame offset from the timeline start.")
     seconds: float | None = Field(None, ge=0, description=(
@@ -2513,6 +2590,27 @@ def add_title(
         lua_lib.snippet_add_title(text, start_seconds, duration_seconds, track, size,
                                   tuple(position) if position else None,
                                   tuple(color) if color else None, font, style),
+        None, channel, timeout=60.0)
+
+
+@tool(EDIT_RESOLVE, title="Duplicate a title")
+def duplicate_title(
+    track: Annotated[int, Field(ge=1, description="Source video track index (1-based) holding the title.")],
+    index: Annotated[int, Field(ge=0, description=(
+        "0-based clip index on that track, as get_resolve_state(include_clips=true) lists it."))],
+    at_seconds: Annotated[float, Field(ge=0, description="Timeline position in seconds for the duplicate.")],
+    to_track: Annotated[int | None, Field(ge=2, description=(
+        "Destination video track (>= 2); omit to use the lowest free track above V1 (added if needed)."))] = None,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Duplicate an existing title onto at_seconds without disturbing V1.
+
+    If the source title is already a compound clip (e.g. from add_title), appends it directly.
+    If it is a Fusion Text+ title, reads its text and style inputs, builds a compound clip
+    on a scratch timeline (reusing how add_title works) and appends it on a free track above V1.
+    """
+    return control.perform(
+        lua_lib.snippet_duplicate_title(track, index, at_seconds, to_track),
         None, channel, timeout=60.0)
 
 

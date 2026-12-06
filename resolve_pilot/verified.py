@@ -124,6 +124,9 @@ NOT_YET: dict[str, str] = {
     "reset_console": "reopen, clear and verify Lua on macOS",
     "send_keystroke": "keystrokes reach Resolve only when it is frontmost",
     "open_ai_feature": "Studio-only features in Free answer ok: false and leave no dialog open",
+    "move_clips": "dry-run report, checkpoint creation, re-lay and property carry-over on a scratch timeline",
+    "ripple_shift": "multi-track shift, title/generator guard, checkpoint and re-lay on a scratch timeline",
+    "duplicate_title": "duplicate Text+ and compound-clip titles onto a free track above V1",
 }
 
 UNTESTED = ("No tool has been run by the maintainers through Resolve Studio's Python API (the "

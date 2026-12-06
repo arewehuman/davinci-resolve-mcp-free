@@ -1,5 +1,14 @@
 # Changelog
 
+### Unreleased
+
+#### Added
+- `move_clips` and `ripple_shift(from_seconds, by_seconds, tracks)`: re-lay media-backed clips (delete + append at the new position) with a dry-run report by default, automatic checkpoint creation before acting (`confirm=true`), property carry-over (zoom, pan, crop, opacity, clip colour, enabled), explicit loss reporting (grades, OFX, transitions, volume, keyframes), and refusal of tracks holding titles or generators unless `skip_titles_and_generators=true`. Covered by mock-Resolve tests; live 21.2.1 timeline check still needed.
+- `duplicate_title(track, index, at_seconds, to_track)`: duplicate a Text+ title via a scratch timeline + compound clip (reusing `add_title`'s builder) or reuse an existing compound-clip title onto a free track above V1. Covered by mock-Resolve tests; live 21.2.1 timeline check still needed.
+
+#### Notes
+- FCPXML overlay transitions (`add_transitions`) were not added: live testing whether Resolve 21.2.1 Free preserves Cross Dissolves on imported FCPXML was blocked in the worker environment (`osascript` `-1743` System Events authorization) and still needs a hand test in Resolve.
+
 ## 0.4.0
 
 ### Added
