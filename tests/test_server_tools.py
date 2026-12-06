@@ -35,7 +35,7 @@ EXPECTED_TOOLS = {
     "resolve_pilot_status", "get_workflow_guide", "setup_bridge",
     # analyze
     "probe_media", "detect_scenes", "detect_beats", "transcribe_audio", "analyze_quality",
-    "scan_speech", "scan_folder", "measure_loudness", "prepare_dialogue_audio", "prepare_music_audio",
+    "scan_speech", "scan_folder", "measure_loudness", "prepare_dialogue_audio", "prepare_music_audio", "create_blurred_background",
     # see
     "grab_frames", "scene_frames", "read_video", "screenshot_resolve", "timeline_frames",
     # plan
@@ -56,7 +56,7 @@ EXPECTED_TOOLS = {
 
 def test_server_registers_exactly_the_expected_tools():
     names = set(_annotations())
-    assert len(EXPECTED_TOOLS) == 55
+    assert len(EXPECTED_TOOLS) == 56
     assert names == EXPECTED_TOOLS, (sorted(EXPECTED_TOOLS - names), sorted(names - EXPECTED_TOOLS))
 
 
@@ -244,4 +244,4 @@ def test_advertised_schemas_carry_no_generated_titles():
         assert "\n    " not in (t["description"] or ""), name  # docstring indentation removed
     # A parameter that is itself called "title" survives.
     assert "title" in listed["create_plan"]["inputSchema"]["properties"]
-    assert len(_json.dumps([t["inputSchema"] for t in listed.values()])) < 50_000
+    assert len(_json.dumps([t["inputSchema"] for t in listed.values()])) < 51_000

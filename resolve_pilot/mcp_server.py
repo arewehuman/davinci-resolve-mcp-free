@@ -56,7 +56,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
 from resolve_pilot import __version__, _jobs, analyzers, bridge, control, luts, resolve_app, traps, verified
 from resolve_pilot.bridge import console
-from resolve_pilot.analyzers import audio_mix
+from resolve_pilot.analyzers import audio_mix, background
 from resolve_pilot.analyzers import frames as frame_grab
 from resolve_pilot.analyzers import speech as speech_levels
 from resolve_pilot._paths import state_dir
@@ -675,6 +675,17 @@ def prepare_music_audio(path: str, output_path: str, dialogue_path: str | None =
     import it alongside the dialogue. Never overwrites files.
     """
     return audio_mix.prepare(path, output_path, "music", dialogue_path, gain_db)
+
+
+@tool(WRITE_FILES, title="Create blurred background")
+def create_blurred_background(path: str, output_path: str, width: int = 1920,
+                              height: int = 1080, blur: int = 20) -> dict[str, Any]:
+    """Write a blurred full-frame background: PNG still or silent MP4 video.
+
+    The source is scaled to fill and cropped centrally. Import the result on a track
+    beneath the original. ffmpeg runs locally and existing files are never overwritten.
+    """
+    return background.make_background(path, output_path, width, height, blur)
 
 
 @tool(READ, title="Detect scene cuts")

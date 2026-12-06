@@ -22,6 +22,8 @@ If you only have the free Blackmagic download — this is for you.
 
 `measure_loudness(path)` measures integrated LUFS, true peak and loudness range using ffmpeg. `prepare_dialogue_audio(path, output_path)` writes a compressed, loudness-normalised WAV; it processes the whole first audio stream and cannot separate speakers. `prepare_music_audio(path, output_path, dialogue_path=None, gain_db=-18)` writes a quieter music WAV, optionally ducking it using a dialogue file that starts at the same timeline position. Both outputs must be new `.wav` files; import and align them in Resolve, then listen and check the final render's loudness. Processing is local and requires ffmpeg.
 
+`create_blurred_background(path, output_path)` creates a centrally cropped and blurred PNG or silent MP4 to place below the original clip. The default output is 1920 × 1080; width, height and blur are configurable.
+
 Resolve 21.2.1 Free follows the existing 21.1.2-and-later console-channel selection; it has not yet been verified live on 21.2.1.
 
 ## Installation
