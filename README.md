@@ -18,6 +18,8 @@ Every Resolve action picks the best channel by itself — Studio API, then the l
 
 If you only have the free Blackmagic download — this is for you.
 
+See [capabilities and limitations](docs/capabilities-and-limitations.md) for what has been tested on Resolve 21.2.1 Free and the remaining workarounds.
+
 ### Local audio preparation
 
 `measure_loudness(path)` measures integrated LUFS, true peak and loudness range using ffmpeg. `prepare_dialogue_audio(path, output_path)` writes a compressed, loudness-normalised WAV; it processes the whole first audio stream and cannot separate speakers. `prepare_music_audio(path, output_path, dialogue_path=None, gain_db=-18)` writes a quieter music WAV, optionally ducking it using a dialogue file that starts at the same timeline position. Both outputs must be new `.wav` files; import and align them in Resolve, then listen and check the final render's loudness. Processing is local and requires ffmpeg.

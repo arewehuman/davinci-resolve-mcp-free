@@ -2072,6 +2072,7 @@ def snippet_append_clips(
     timeline: str | None = None,
     new_timeline: str | None = None,
     new_timeline_fps: float | None = None,
+    close_gaps: bool = False,
 ) -> str:
     """Append source ranges to a timeline (the current one, a named one, or a new empty one).
 
@@ -2132,6 +2133,8 @@ local fps = tonumber(timeline:GetSetting("timelineFrameRate")) or tonumber(proje
 local start = timeline:GetStartFrame()
 {_DESCRIBE_ITEM}local root = mp:GetRootFolder()
 local results, appended, failed, tracks_added = {{}}, 0, 0, {{}}
+local previous = {{}}
+local close_gaps = {to_lua(close_gaps)}
 local function ensure_track(kind, index)
   local n = timeline:GetTrackCount(kind) or 0
   while n < index do
@@ -2188,7 +2191,22 @@ for _, c in ipairs(clips) do
       local info = {{mediaPoolItem = mpi, startFrame = s, endFrame = en}}
       if c.media == "video" then info.mediaType = 1 elseif c.media == "audio" then info.mediaType = 2 end
       if c.track then info.trackIndex = c.track end
-      if c.record_seconds then info.recordFrame = start + round(c.record_seconds * fps) end
+      local track = c.track or 1
+      local key = c.media .. ":" .. track
+      if c.record_seconds then
+        info.recordFrame = start + round(c.record_seconds * fps)
+        local prev = previous[key]
+        if close_gaps and prev and info.recordFrame == prev.expected_end then
+          info.recordFrame = prev.actual_end
+        end
+      else
+        info.recordFrame = start
+        for _, k in ipairs(kinds) do
+          for _, item in ipairs(timeline:GetItemListInTrack(k, track) or {{}}) do
+            info.recordFrame = math.max(info.recordFrame, item:GetEnd())
+          end
+        end
+      end
       local expected = round((en - s) / sfps * fps)
       row.requested = {{source_start_frame = s, source_end_frame = en, source_fps = sfps, track = c.track,
         media = c.media, record_frame = info.recordFrame, expected_duration_frames = expected}}
@@ -2211,6 +2229,10 @@ for _, c in ipairs(clips) do
             warnings[#warnings + 1] = string.format("%s landed on track %d, asked for %d", where, d.track_index, c.track)
           end
         end
+        local actual_end = info.recordFrame
+        for _, it in ipairs(got) do actual_end = math.max(actual_end, it:GetEnd()) end
+        previous[key] = {{expected_end = start + round((c.record_seconds or ((info.recordFrame - start) / fps)) * fps) + expected,
+                           actual_end = actual_end}}
         row.ok = true
       end
     end

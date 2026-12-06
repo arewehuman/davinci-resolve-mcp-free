@@ -1,12 +1,23 @@
 # Changelog
 
-## 0.3.2
+## 0.4.0
+
+### Added
+- Local ffmpeg loudness measurement, dialogue preparation, optional sidechain music ducking and blurred image/video backgrounds.
+- A capabilities and limitations guide separating live 21.2.1 checks from untested functionality.
+
+### Changed
+- Append without a record position uses the requested track's last actual end; `close_gaps` can join explicitly adjacent clips at the previous clip's measured end. These changes need a live Resolve timeline test.
+- A two-second synthetic video with a keyframed scripted Blur rendered correctly on Resolve 21.2.1.7 Free; the scratch project and render job were deleted afterward.
+- Console reset and automatic Deliver-setting restoration remain unfinished. Resolve 21.2.1 exposes no `GetRenderSettings`; in a scratch test a saved and reloaded preset did not restore the changed output size. `queue_render` leaves its requested job in the queue.
 
 ### Resolve 21.2.1 Free live check (macOS)
 - Console channel returned version 21.2.1.7, project list and an empty scratch project state. The scratch project was closed and deleted after testing.
 - Console Lua had no io, ffi, require, dofile, package, os.execute, bmd.readfile or bmd.writefile; the file bridge requires io or ffi, so its backend cannot run in that environment. The bridge itself was not started, and other versions remain assumptions based on their own evidence.
 - A synthetic portrait video on a scratch timeline rendered a scripted MediaIn → Blur (XBlurSize 50) → MediaOut comp in an exported frame; visual comparison with the original frame showed strong blur. This is one still-export test, not a full render or a test of the previous project's specific comp and keyframes.
 - Audio clip GetProperty("Volume") and SetProperty("Volume", -6) returned false. Locally generated dialogue and ducked-music WAVs and blurred PNG and MP4 backgrounds all imported into the scratch media pool; timeline playback and sound quality were not checked.
+
+## 0.3.2
 
 ### Changed
 - **Console channel: Resolve stays in the background.** Until now every call brought Resolve to the front, typed, and gave the front back: two app switches and about 1.5 s per call, during which the user could not use the machine. A call now leaves Resolve where it is. Measured on Resolve 21.2.0 Free with another app in front: 30 calls with a median of 0.026 s each (the first, which types the helper, 0.44 s), a 6,000-row answer in 0.17 s, and the app in front never changed.

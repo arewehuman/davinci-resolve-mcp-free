@@ -574,10 +574,12 @@ def _describe_item(it, start: int, fps: float) -> dict[str, Any]:
 
 
 def append_clips(clips: list[dict], timeline: str | None = None, new_timeline: str | None = None,
-                 new_timeline_fps: float | None = None) -> dict[str, Any]:
+                 new_timeline_fps: float | None = None, close_gaps: bool = False) -> dict[str, Any]:
     """Twin of snippet_append_clips (clips already normalized by normalize_clips)."""
     project = _current_project()
     mp = project.GetMediaPool()
+
+    previous: dict[tuple[str, int], tuple[int, int]] = {}
 
     def find_timeline(name):
         for i in range(1, int(project.GetTimelineCount() or 0) + 1):
@@ -672,8 +674,16 @@ def append_clips(clips: list[dict], timeline: str | None = None, new_timeline: s
                     info["mediaType"] = 2
                 if c.get("track"):
                     info["trackIndex"] = c["track"]
+                track = c.get("track") or 1
+                key = (c["media"], track)
                 if c.get("record_seconds") is not None:
                     info["recordFrame"] = start + int(c["record_seconds"] * fps + 0.5)
+                    if close_gaps and key in previous and info["recordFrame"] == previous[key][0]:
+                        info["recordFrame"] = previous[key][1]
+                else:
+                    ends = [item.GetEnd() for kind in kinds
+                            for item in (tl.GetItemListInTrack(kind, track) or [])]
+                    info["recordFrame"] = max([start, *ends])
                 expected = int((en - s) / sfps * fps + 0.5)
                 row["requested"] = _strip_none({
                     "source_start_frame": s, "source_end_frame": en, "source_fps": sfps,
@@ -694,6 +704,9 @@ def append_clips(clips: list[dict], timeline: str | None = None, new_timeline: s
                             warnings.append(f"{where} starts at frame {d['start_frame']}, asked for {info['recordFrame']}")
                         if c.get("track") and d.get("track_index") and d["track_index"] != c["track"]:
                             warnings.append(f"{where} landed on track {d['track_index']}, asked for {c['track']}")
+                    requested_start = (start + int(c["record_seconds"] * fps + 0.5)
+                                       if c.get("record_seconds") is not None else info["recordFrame"])
+                    previous[key] = (requested_start + expected, max(it.GetEnd() for it in got))
                     row["ok"] = True
         if err:
             row["error"] = err

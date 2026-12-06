@@ -140,6 +140,8 @@ add_title overlays Text+ on a track above V1; never insert titles any other way,
 own title insert splits and ripples the edit. Phone HDR clips (`hdr: hlg` in scan_folder / \
 probe_media) look pale in Resolve: after the import, apply_lut(lut_path='hlg-to-rec709').
 
+On Resolve 21.2.1 Free, the file bridge is unavailable and clip Volume cannot be set. A scripted keyframed Blur rendered in a short scratch test; other Fusion effects remain unverified. See docs/capabilities-and-limitations.md.
+
 Conventions: times are seconds unless a parameter says frames. Marker positions can be given \
 in seconds; Resolve converts them with the timeline's real frame rate. Paths must be absolute \
 paths on the machine running this server (~ is expanded).
@@ -1809,12 +1811,15 @@ def append_clips(
     new_timeline_fps: Annotated[float | None, Field(gt=0, le=120, description=(
         "Frame rate for the new timeline; default: the project's. Read back in timeline.fps."))] = None,
     channel: Channel = "auto",
+    close_gaps: bool = False,
 ) -> dict[str, Any]:
     """Build or extend a timeline live: append source ranges to the current, a named or a new
     timeline, without an FCPXML round trip.
 
     Seconds are converted with the source clip's own fps (source range) and the timeline's
-    fps (record position) inside Resolve. Returns the timeline items that actually landed
+    fps (record position) inside Resolve. With close_gaps, an explicitly positioned clip
+    whose requested start matches the previous clip's expected end on the same track is
+    placed at its actual end instead. Returns the timeline items that actually landed
     (track, start/end seconds) plus `warnings` wherever Resolve did something other than
     asked; check them. Verify with get_resolve_state(include_clips=true) or timeline_frames.
     """
@@ -1823,9 +1828,9 @@ def append_clips(
          "in_seconds": c.in_seconds, "out_seconds": c.out_seconds, "duration_seconds": c.duration_seconds,
          "track": c.track, "media": c.media, "record_seconds": c.record_seconds}
         for c in clips or []])
-    code = lua_lib.snippet_append_clips(rows, timeline, new_timeline, new_timeline_fps)
+    code = lua_lib.snippet_append_clips(rows, timeline, new_timeline, new_timeline_fps, close_gaps)
     return control.perform(
-        code, lambda: _studio().append_clips(rows, timeline, new_timeline, new_timeline_fps),
+        code, lambda: _studio().append_clips(rows, timeline, new_timeline, new_timeline_fps, close_gaps),
         channel, timeout=60.0 + 10.0 * len(rows))
 
 
