@@ -891,3 +891,16 @@ end
 def test_cleanup_requires_started_render():
     with pytest.raises(ValueError, match="requires start"):
         lua.snippet_render_current_timeline(cleanup_after_render=True)
+
+
+@needs_luajit
+def test_checkpoint_sanitizes_names_and_reports_failed_name(live_bridge):
+    from resolve_pilot import mcp_server
+
+    result = mcp_server.checkpoint("save", label="time: 10/12\\test")
+    assert result["checkpoint"] == "Main · checkpoint time_ 10_12_test"
+    assert mcp_server.checkpoint("save", label="time_ 10_12_test")["ok"] is False
+    assert bridge.exec_lua('return rp.timeline():GetName()').result == "Main"
+    bridge.exec_lua('rp.timeline().DuplicateTimeline = function() return nil end')
+    failed = mcp_server.checkpoint("save", label="fail: here")
+    assert failed["error"] == "Resolve could not duplicate the timeline as 'Main · checkpoint fail_ here'."

@@ -1873,6 +1873,12 @@ def remove_clips(
         code, lambda: _studio().remove_clips(indices, track_type, track_index, names, ripple), channel)
 
 
+def _checkpoint_label(action: str = "") -> str:
+    import datetime as _dt
+    stamp = _dt.datetime.now().strftime("%Y-%m-%d %H.%M.%S")
+    return f"before {action} {stamp}" if action else stamp
+
+
 @tool(DESTRUCTIVE, title="Move clips")
 def move_clips(
     indices: Annotated[list[int], Field(min_length=1, description=(
@@ -1901,8 +1907,7 @@ def move_clips(
     while grades, OFX, transitions, volume and keyframes are LOST. Returns a dry-run report
     by default; only acts when confirm=true, after creating a checkpoint timeline.
     """
-    import datetime as _dt
-    label = f"before move_clips {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    label = _checkpoint_label("move_clips")
     code = lua_lib.snippet_move_clips(
         indices, track_type, track_index, by_seconds, to_seconds, to_track,
         skip_titles_and_generators, confirm, label)
@@ -1937,8 +1942,7 @@ def ripple_shift(
     are LOST. Refuses tracks holding titles or generators unless skip_titles_and_generators=true.
     Only acts when confirm=true, after creating a checkpoint timeline.
     """
-    import datetime as _dt
-    label = f"before ripple_shift {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    label = _checkpoint_label("ripple_shift")
     code = lua_lib.snippet_ripple_shift(
         from_seconds, by_seconds, tracks, skip_titles_and_generators, confirm, label)
     if not confirm:
@@ -2031,8 +2035,7 @@ def ripple_delete_range(
     if not plan.get("ok"):
         return plan
 
-    import datetime as _dt
-    label = f"before ripple_delete_range {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    label = _checkpoint_label("ripple_delete_range")
     temp_locks = plan.get("temp_lock_tracks") or []
     prep = control.perform(lua_lib.snippet_ripple_delete_prepare(label, temp_locks), None, channel, timeout=120.0)
     if not prep.get("ok"):
@@ -2903,7 +2906,7 @@ def checkpoint(
     stamp = _dt.datetime.now()
     backup = None
     if action == "save" and not label:
-        label = stamp.strftime("%Y-%m-%d %H:%M:%S")
+        label = _checkpoint_label()
     if action == "export_project":
         backup = str(state_dir("backups") / f"project_{stamp.strftime('%Y%m%d-%H%M%S')}.drp")
     out = control.perform(lua_lib.snippet_checkpoint(action, label, name, backup), None, channel,

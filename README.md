@@ -18,7 +18,7 @@ Every Resolve action picks the best channel by itself — Studio API, then the l
 
 If you only have the free Blackmagic download — this is for you.
 
-## Where it stands (v0.6.0, DaVinci Resolve 21.2.1 Free on macOS)
+## Where it stands (v0.6.1, DaVinci Resolve 21.2.1 Free on macOS)
 
 On Resolve 21.2.x Free only the slower **Console channel** works: Resolve comes to the front for about a second per call, so don't type in other apps while Claude is working. Full details: [capabilities and limitations](docs/capabilities-and-limitations.md).
 

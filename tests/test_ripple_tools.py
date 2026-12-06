@@ -377,3 +377,31 @@ def test_transcribe_audio_detail_words_with_times(monkeypatch):
             ],
         }
     ]
+
+
+@pytest.mark.parametrize("tool_name", ["move_clips", "ripple_shift", "ripple_delete_range", "checkpoint"])
+def test_automatic_checkpoint_labels_are_safe(monkeypatch, tool_name):
+    labels = []
+    monkeypatch.setattr(mcp_server, "_platform_supports_ui", lambda: True)
+    original = mcp_server._checkpoint_label
+
+    def capture(action=""):
+        label = original(action)
+        labels.append(label)
+        return label
+
+    monkeypatch.setattr(mcp_server, "_checkpoint_label", capture)
+    monkeypatch.setattr(control, "perform", lambda *args, **kwargs: {"ok": False})
+    if tool_name == "move_clips":
+        mcp_server.move_clips([0], by_seconds=1, confirm=True)
+    elif tool_name == "ripple_shift":
+        mcp_server.ripple_shift(1, 1, confirm=True)
+    elif tool_name == "checkpoint":
+        mcp_server.checkpoint("save")
+    else:
+        calls = iter([{"ok": True, "ranges": []}, {"ok": False}])
+        monkeypatch.setattr(control, "perform", lambda *args, **kwargs: next(calls))
+        mcp_server.ripple_delete_range(10, 12, confirm=True)
+    assert len(labels) == 1
+    assert ":" not in labels[0]
+    assert "." in labels[0]

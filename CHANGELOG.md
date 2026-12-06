@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+### Fixed
+
+- `ripple_delete_range`, `move_clips`, and `ripple_shift` could fail to create checkpoints when their automatic labels contained colons. Checkpoint names now sanitize characters Resolve may reject.
+
 ## 0.6.0
 
 ### Added

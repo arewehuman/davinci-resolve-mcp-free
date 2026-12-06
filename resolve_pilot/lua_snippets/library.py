@@ -688,7 +688,7 @@ local function save_checkpoint(pm, project, mp, tl, label, allow_suffix)
   if not tl then return {{ok = false, error = "No active timeline to checkpoint."}} end
   pm:SaveProject()
   local base = tl:GetName():gsub(MARK:gsub("%p", "%%%0") .. ".*$", "")
-  local copy_name = base .. MARK .. label
+  local copy_name = (base .. MARK .. label):gsub("[/:]", "_"):gsub(string.char(92), "_")
   if find_timeline(project, copy_name) then
     if not allow_suffix then
       return {{ok = false, error = "A checkpoint named '" .. copy_name .. "' exists; use another label."}}
@@ -700,7 +700,7 @@ local function save_checkpoint(pm, project, mp, tl, label, allow_suffix)
   local copy = tl:DuplicateTimeline(copy_name)
   -- DuplicateTimeline makes the copy current (measured on 20.3): go back to the work.
   project:SetCurrentTimeline(tl)
-  if not copy then return {{ok = false, error = "Resolve could not duplicate the timeline."}} end
+  if not copy then return {{ok = false, error = "Resolve could not duplicate the timeline as '" .. copy_name .. "'."}} end
   local item = copy.GetMediaPoolItem and copy:GetMediaPoolItem()
   local b = item and checkpoints_bin(mp)
   if b then mp:MoveClips({{item}}, b) end
